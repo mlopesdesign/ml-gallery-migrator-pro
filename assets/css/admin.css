@@ -274,6 +274,7 @@ body.admin-bar .mlgp-notice-stack {
 	border-radius: 3px;
 	padding: 3px 10px;
 }
+.mlgmp-stage-badge:empty { display: none; }
 
 /* ── Progress bar ─────────────────────────────────────────────────────────── */
 .mlgmp-progress-wrap {

@@ -671,7 +671,7 @@
 		// Status indicator.
 		if ( statusIndicator ) statusIndicator.dataset.status = state.status;
 		if ( statusLabel ) statusLabel.textContent = statusLabelText( state.status );
-		if ( stageBadge ) stageBadge.textContent = stageLabel( state.current_stage );
+		if ( stageBadge ) stageBadge.textContent = state.status === 'idle' ? '' : stageLabel( state.current_stage );
 
 		// Progress.
 		const total     = grandTotal( state );

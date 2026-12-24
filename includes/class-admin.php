@@ -358,6 +358,13 @@ final class MigratorAdmin {
 	}
 
 	private function render_controls( string $status, string $source, bool $source_ok, bool $mlgp_ok, array $state, array $cleanup_scans ): void {
+		// Sem migração em andamento, os controles mostram a Configuração salva: é ela que vale ao iniciar.
+		if ( in_array( $status, [ State::STATUS_IDLE, State::STATUS_DONE, State::STATUS_CANCELLED, State::STATUS_ERROR ], true ) ) {
+			$saved                   = Config::get_all();
+			$state['batch_size']     = (int) $saved['batch_size'];
+			$state['duplicate_mode'] = (string) $saved['duplicate_mode'];
+			$state['stages_enabled'] = array_merge( (array) $state['stages_enabled'], (array) $saved['enabled_stages'] );
+		}
 		$enabled    = $source_ok && $mlgp_ok;
 		$is_idle    = in_array( $status, [ State::STATUS_IDLE, State::STATUS_DONE, State::STATUS_CANCELLED, State::STATUS_ERROR ], true );
 		$is_running = $status === State::STATUS_RUNNING;
