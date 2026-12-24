@@ -58,11 +58,11 @@ final class Migrator {
 		$this->copier = new FileCopier();
 
 		// MLGP tables (installed by ML Gallery Pro itself).
-		$this->tg  = $wpdb->prefix . 'mlgp_galleries';
-		$this->ti  = $wpdb->prefix . 'mlgp_gallery_items';
-		$this->ta  = $wpdb->prefix . 'mlgp_albums';
-		$this->tai = $wpdb->prefix . 'mlgp_album_items';
-		$this->map = Installer::tables()['id_map'];
+		$this->tg  = GalleryPro::table( 'galleries' );
+		$this->ti  = GalleryPro::table( 'gallery_items' );
+		$this->ta  = GalleryPro::table( 'albums' );
+		$this->tai = GalleryPro::table( 'album_items' );
+		$this->map = MigratorInstaller::tables()['id_map'];
 	}
 
 	private function source(): string {
@@ -95,6 +95,18 @@ final class Migrator {
 
 	private function get_picture_by_pid( int $pid ): ?array {
 		return 'photo_gallery' === $this->source() ? PhotoGalleryReader::get_picture_by_pid( $pid ) : NGGReader::get_picture_by_pid( $pid );
+	}
+
+	private function get_posts_batch( int $cursor, int $batch_size ): array {
+		return 'photo_gallery' === $this->source() ? PhotoGalleryReader::get_posts_with_shortcodes_batch( $cursor, $batch_size ) : NGGReader::get_posts_with_shortcodes_batch( $cursor, $batch_size );
+	}
+
+	/** O texto tem shortcode da origem desta migração? */
+	private function has_source_shortcode( string $text ): bool {
+		if ( 'photo_gallery' === $this->source() ) {
+			return false !== stripos( $text, '[Best_Wordpress_Gallery' );
+		}
+		return false !== stripos( $text, '[ngg' ) || false !== stripos( $text, '[album' );
 	}
 
 	private function resolve_image_abspath( array $row ): string {
@@ -153,6 +165,7 @@ final class Migrator {
 
 		if ( $stage === State::STAGE_DONE ) {
 			$state['status'] = State::STATUS_DONE;
+			CleanupGuard::mark_finished( $this->source() );
 			State::save( $state );
 			return $this->result( 0, true, true );
 		}
@@ -216,6 +229,7 @@ final class Migrator {
 
 			if ( $state['current_stage'] === State::STAGE_DONE ) {
 				$state['status'] = State::STATUS_DONE;
+				CleanupGuard::mark_finished( $this->source() );
 				State::save( $state );
 				return $this->result( $processed, true, true );
 			}
@@ -430,7 +444,7 @@ final class Migrator {
 			$ngg_pid  = (int) $ngg['pid'];
 			$cursor   = max( $cursor, $ngg_pid );
 
-			if ( $this->already_mapped( 'image', $ngg_pid ) ) {
+			if ( $this->already_mapped( 'image', $ngg_pid, $this->resolve_image_abspath( $ngg ) ) ) {
 				State::inc( $state, 'skipped' );
 				$state['cursors'][ State::STAGE_IMAGES ] = $cursor;
 				continue;
@@ -466,7 +480,7 @@ final class Migrator {
 			$gallery_slug = $this->get_gallery_slug( $mlgp_gal_id );
 
 			// Copy physical file.
-			$copy_result = $this->copier->copy_image( $ngg, $gallery_slug, $this->source() );
+			$copy_result = $this->copier->copy_image( $ngg, $gallery_slug, $this->source(), true );
 
 			if ( ! $copy_result['copied'] ) {
 				State::inc( $state, 'errors' );
@@ -489,7 +503,7 @@ final class Migrator {
 				'file_url'   => $copy_result['file_url'],
 				'thumb_path' => $copy_result['thumb_path'],
 				'thumb_url'  => $copy_result['thumb_url'],
-				'filename'   => $ngg['filename'],
+				'filename'   => $copy_result['file_name'] ?: $ngg['filename'],
 				'title'      => $ngg['alttext'] ?: $ngg['description'],
 				'caption'    => $ngg['description'],
 				'alt'        => $ngg['alttext'],
@@ -559,7 +573,14 @@ final class Migrator {
 		foreach ( $galleries as $ngg ) {
 			$ngg_id = (int) ( 'photo_gallery' === $this->source() ? ( $ngg['id'] ?? 0 ) : ( $ngg['gid'] ?? 0 ) );
 			$cursor = max( $cursor, $ngg_id );
-			$title  = $ngg['title'] ?: $ngg['name'];
+			$title  = ( $ngg['title'] ?? '' ) ?: (string) $ngg['name'];
+
+			// No Photo Gallery a miniatura vai junto com cada foto, na etapa de imagens.
+			if ( 'photo_gallery' === $this->source() ) {
+				$this->log->info( "[thumbs] Galeria '{$title}': miniaturas já copiadas junto com as fotos." );
+				$state['cursors'][ State::STAGE_THUMBS ] = $cursor;
+				continue;
+			}
 			
 			// 1. Localiza a galeria de destino.
 			$mlgp_gal_id = $this->get_mapped_dest( 'gallery', $ngg_id );
@@ -689,8 +710,8 @@ final class Migrator {
 		$batch_size = (int) $state['batch_size'];
 		$processed  = 0;
 
-		$converter = new ShortcodeConverter( $state['session_id'] );
-		$posts     = NGGReader::get_posts_with_shortcodes_batch( $cursor, $batch_size );
+		$converter = new ShortcodeConverter( $state['session_id'], $this->source() );
+		$posts     = $this->get_posts_batch( $cursor, $batch_size );
 
 		if ( empty( $posts ) ) {
 			// Also convert widgets (done once when shortcodes stage is exhausted or first run).
@@ -735,7 +756,7 @@ final class Migrator {
 				foreach ( $metas as $meta_key => $meta_values ) {
 					foreach ( $meta_values as $raw_meta_str ) {
 						// Pesquisa rápida antes do unserialize para poupar performance
-						if ( stripos( $raw_meta_str, '[ngg' ) !== false || stripos( $raw_meta_str, '[album' ) !== false ) {
+						if ( $this->has_source_shortcode( (string) $raw_meta_str ) ) {
 							$real_val = get_post_meta( $post_id, $meta_key, true ); // Traz formato real (array/string/obj)
 							
 							$meta_replacements = [];
@@ -771,6 +792,7 @@ final class Migrator {
 			foreach ( $replacements_all as $rep ) {
 				State::inc( $state, 'found_shortcodes' );
 				$attrs_str = $rep['parsed_attrs'] ?? 'nenhum';
+				$attrs_str = is_array( $attrs_str ) ? (string) wp_json_encode( $attrs_str ) : $attrs_str;
 				$local     = $rep['local'] ?? 'desconhecido';
 				$status    = $post['post_status'] ?? 'publish';
 				$type      = $post['post_type']   ?? 'post';
@@ -815,7 +837,7 @@ final class Migrator {
 	 */
 	private function recursive_convert_meta( $data, $converter, &$meta_replacements ) {
 		if ( is_string( $data ) ) {
-			if ( stripos( $data, '[ngg' ) !== false || stripos( $data, '[album' ) !== false ) {
+			if ( $this->has_source_shortcode( $data ) ) {
 				$result = $converter->convert( $data );
 				if ( ! empty( $result['replacements'] ) ) {
 					foreach ( $result['replacements'] as $rep ) {
@@ -854,17 +876,20 @@ final class Migrator {
 		$cursor     = (int) ( $state['cursors'][ $stage ] ?? 0 );
 		$batch_size = 1; // Just check for 1 more row.
 
+		// Cada origem confere as próprias tabelas: antes o Photo Gallery olhava as do NextGEN e
+		// a etapa era dada como pronta depois do primeiro lote.
 		switch ( $stage ) {
 			case State::STAGE_GALLERIES:
-				return empty( NGGReader::get_galleries_batch( $cursor, $batch_size ) );
+				return empty( $this->get_galleries_batch( $cursor, $batch_size ) );
 			case State::STAGE_ALBUMS:
-				return empty( NGGReader::get_albums_batch( $cursor, $batch_size ) );
+			case State::STAGE_ALBUMS_REWIRE:
+				return empty( $this->get_albums_batch( $cursor, $batch_size ) );
 			case State::STAGE_IMAGES:
-				return empty( NGGReader::get_images_batch( $cursor, $batch_size ) );
+				return empty( $this->get_images_batch( $cursor, $batch_size ) );
 			case State::STAGE_THUMBS:
 				return $this->thumbs_exhausted( $cursor );
 			case State::STAGE_SHORTCODES:
-				return empty( NGGReader::get_posts_with_shortcodes_batch( $cursor, $batch_size ) );
+				return empty( $this->get_posts_batch( $cursor, $batch_size ) );
 		}
 
 		return true;
@@ -872,7 +897,7 @@ final class Migrator {
 
 	private function thumbs_exhausted( int $cursor ): bool {
 		$batch_size = 1;
-		return empty( NGGReader::get_galleries_batch( $cursor, $batch_size ) );
+		return empty( $this->get_galleries_batch( $cursor, $batch_size ) );
 	}
 
 	// -----------------------------------------------------------------------
@@ -1142,20 +1167,44 @@ final class Migrator {
 	// ID map helpers
 	// -----------------------------------------------------------------------
 
-	private function already_mapped( string $type, int $source_id ): bool {
+	/**
+	 * Já foi migrado? Só conta o que terminou certo e ainda existe no destino: foto dada como
+	 * perdida, apagada ou cortada entra de novo. Vale a sessão atual e as anteriores da mesma origem.
+	 */
+	private function already_mapped( string $type, int $source_id, string $original = '' ): bool {
 		global $wpdb;
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		$exists = $wpdb->get_var(
+		$current  = (string) $this->state['session_id'];
+		$sessions = array_keys( State::session_sources(), $this->source(), true );
+		$sessions = array_values( array_unique( array_merge( [ $current ], array_map( 'strval', $sessions ) ) ) );
+		$marks    = implode( ',', array_fill( 0, count( $sessions ), '%s' ) );
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL, WordPress.DB.PreparedSQLPlaceholders
+		$rows = (array) $wpdb->get_results(
 			$wpdb->prepare(
-				"SELECT id FROM {$this->map}
-				 WHERE session_id = %s AND entity_type = %s AND source_id = %d
-				 LIMIT 1",
-				$this->state['session_id'],
-				$type,
-				$source_id
-			)
+				"SELECT dest_id, session_id FROM {$this->map}
+				 WHERE session_id IN ({$marks}) AND entity_type = %s AND source_id = %d AND status = 'done' AND dest_id > 0
+				 ORDER BY ( session_id = %s ) DESC, id DESC",
+				[ ...$sessions, $type, $source_id, $current ]
+			),
+			ARRAY_A
 		);
-		return (bool) $exists;
+		foreach ( $rows as $row ) {
+			$dest_id = (int) $row['dest_id'];
+			if ( 'image' === $type ) {
+				$item = $wpdb->get_row( $wpdb->prepare( "SELECT i.file_path, i.file_url, g.slug FROM {$this->ti} i INNER JOIN {$this->tg} g ON g.id = i.gallery_id WHERE i.id = %d", $dest_id ), ARRAY_A );
+				$file = $item ? GalleryPro::file_of( $item ) : '';
+				if ( '' === $file || ( '' !== $original && is_file( $original ) && FileCopier::is_cut( $original, $file ) ) ) {
+					continue;
+				}
+			} elseif ( ! $this->entity_exists( $type, $dest_id ) ) {
+				continue;
+			}
+			if ( (string) $row['session_id'] !== $current ) {
+				$this->persist_map( $type, $source_id, $dest_id );
+			}
+			return true;
+		}
+		// phpcs:enable
+		return false;
 	}
 
 	private function persist_map(
@@ -1204,7 +1253,7 @@ final class Migrator {
 			$dest = $wpdb->get_var(
 				$wpdb->prepare(
 					"SELECT dest_id FROM {$this->map}
-					 WHERE entity_type = %s AND source_id = %d AND status = 'done'
+					 WHERE entity_type = %s AND source_id = %d AND status = 'done'{$this->other_source_sql()}
 					 ORDER BY id DESC
 					 LIMIT 1",
 					$type,
@@ -1223,6 +1272,16 @@ final class Migrator {
 		}
 
 		return $dest_id;
+	}
+
+	/** Exclui as sessões da outra origem: a foto 5 do NextGEN não é a foto 5 do Photo Gallery. */
+	private function other_source_sql(): string {
+		static $sql = null;
+		if ( null === $sql ) {
+			$others = array_keys( array_filter( State::session_sources(), fn( $source ) => $source !== $this->source() ) );
+			$sql    = $others ? " AND session_id NOT IN ('" . implode( "','", array_map( 'esc_sql', array_map( 'strval', $others ) ) ) . "')" : '';
+		}
+		return $sql;
 	}
 
 	private function entity_exists( string $type, int $id ): bool {

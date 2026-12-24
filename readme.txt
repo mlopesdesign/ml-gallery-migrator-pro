@@ -2,9 +2,9 @@
 Contributors: mlopesdesign
 Tags: nextgen, migration, gallery, photography, migrate
 Requires at least: 6.0
-Tested up to: 6.8
-Requires PHP: 7.4
-Stable tag: 1.1.0
+Tested up to: 7.2
+Requires PHP: 8.1
+Stable tag: 1.2.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -34,7 +34,7 @@ Diferente de migrações simples, este utilitário realiza uma transferência em
 == Frequently Asked Questions ==
 
 = O que acontece com meus arquivos originais do NextGEN? =
-Eles permanecem intactos. Este plugin realiza uma operação de COPIAR, nunca mover ou excluir seus arquivos originais do NextGEN.
+Eles permanecem intactos: a migração só COPIA. No fim existe uma limpeza opcional, que só é liberada depois de conferir cada foto no destino, criar uma cópia de segurança compactada da pasta original e digitar uma palavra de confirmação.
 
 = Posso interromper a migração no meio? =
 Sim. O motor em lotes permite pausar ou cancelar a qualquer momento. Devido ao mapeamento de IDs, você pode retomar de onde parou sem duplicar imagens.
@@ -49,6 +49,15 @@ Não. Uma vez que todas as suas galerias e shortcodes foram convertidos para o M
 3. Logs detalhados de cada operação realizada pelo motor.
 
 == Changelog ==
+
+= 1.2.0 =
+* Melhorias de segurança.
+* Limpeza final em três etapas, para o NextGEN e o Photo Gallery: conferência foto a foto com relatório "X de X", cópia de segurança compactada da pasta original e palavra de confirmação.
+* Photo Gallery: a migração agora vai até a última foto, encontra os arquivos da pasta do plugin e converte os shortcodes. Migrar as duas origens no mesmo site não mistura mais as fotos.
+* Antes de migrar, o plugin confere se o ML Gallery Pro do site tem a estrutura necessária e avisa se faltar algo.
+* Atualização com caminho reserva quando a hospedagem é recusada pelo GitHub. Licença não cai mais quando o servidor de licenças está fora do ar.
+* Painel todo em português e nas cores ML Lopes Design.
+* PHP mínimo: 8.1.
 
 = 1.1.0 =
 * Licenca pelo site tools.mlopesdesign.com.br (ML License Hub). Aceita tambem a chave do Pacote Agencia (todos os plugins ML em varios sites).

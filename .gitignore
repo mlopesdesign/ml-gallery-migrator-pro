@@ -30,3 +30,9 @@ release.ps1
 # Docker
 docker-compose.yml
 Dockerfile
+
+# Arquivos internos de trabalho (não publicar)
+/AGENTS.md
+/REGISTRO_ACOES.md
+/ESTADO.md
+/CLAUDE.md

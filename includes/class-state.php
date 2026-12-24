@@ -229,6 +229,18 @@ final class State {
 		$state['counters'][ $stage ][ $counter ] = ( $state['counters'][ $stage ][ $counter ] ?? 0 ) + $amount;
 	}
 
+	/** @return array<string,string> Sessão => origem (só as iniciadas a partir da 1.2.0). */
+	public static function session_sources(): array {
+		$map = get_option( 'mlgmp_session_sources', [] );
+		return is_array( $map ) ? $map : [];
+	}
+
+	public static function remember_session( string $session_id, string $source ): void {
+		$map                = self::session_sources();
+		$map[ $session_id ] = $source;
+		update_option( 'mlgmp_session_sources', $map, false );
+	}
+
 	/** Total processed for UI/progress, using the same stages represented in totals. */
 	public static function total_processed( array $state ): int {
 		$progress_stages = [

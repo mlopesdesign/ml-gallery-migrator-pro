@@ -27,7 +27,7 @@ final class ShortcodeConverter {
 
 	private function load_maps(): void {
 		global $wpdb;
-		$t = Installer::tables()['id_map'];
+		$t = MigratorInstaller::tables()['id_map'];
 
 		// IMPORTANT: shortcode conversion must remain resilient after reset/rerun.
 		// The current session may not contain all mappings if galleries/albums were

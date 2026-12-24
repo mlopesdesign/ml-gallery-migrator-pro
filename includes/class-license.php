@@ -3,7 +3,7 @@
  * Licença do ML Gallery Migrator Pro.
  *
  * 1.1.0: a licença é emitida e conferida pelo site tools.mlopesdesign.com.br
- * (módulo ML License Hub, cliente ML_License_Client_V2). Regras do padrão ML:
+ * (módulo ML License Hub, cliente ML_Comum_Licenca). Regras do padrão ML:
  * 1 licença = 1 site (o Pacote Agência vale em vários sites); teste grátis de 30 dias
  * por site; sem teste/licença válidos, só fica travado iniciar/continuar a migração,
  * rodar os reparos que copiam ou recriam itens e gravar a configuração. As galerias já
@@ -21,9 +21,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-require_once __DIR__ . '/class-ml-license-client.php';
-
-final class License {
+final class MigratorLicense {
 
 	const API_BASE    = 'https://tools.mlopesdesign.com.br/wp-json/mllh/v1';
 	const PUBLIC_KEY  = 'VGZQp2X3RJMuDmQBlIEXS4fqsZD1CnFlIJgfVtY/pHo=';
@@ -32,15 +30,15 @@ final class License {
 	const ACCOUNT_URL = 'https://tools.mlopesdesign.com.br/minha-conta/';
 	const AUTO_TRIAL  = 'mlgmp_auto_trial_tried';
 
-	/** @var \ML_License_Client_V2|null */
+	/** @var \ML_Comum_Licenca|null */
 	private static $client = null;
 
 	/** @var bool|null Resultado guardado durante a requisição (zera quando a licença muda). */
 	private static $locked = null;
 
-	public static function client(): \ML_License_Client_V2 {
+	public static function client(): \ML_Comum_Licenca {
 		if ( null === self::$client ) {
-			self::$client = new \ML_License_Client_V2(
+			self::$client = new \ML_Comum_Licenca(
 				[
 					'api_base'   => self::API_BASE,
 					'product'    => self::PRODUCT_ID,
@@ -87,7 +85,7 @@ final class License {
 				$hook,
 				static function ( $name ) use ( $opt ) {
 					if ( $name === $opt ) {
-						License::forget();
+						MigratorLicense::forget();
 					}
 				}
 			);

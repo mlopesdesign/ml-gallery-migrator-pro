@@ -37,6 +37,9 @@ $options = [
 	'mlgmp_pending_gallery_covers',
 	'mlgmp_pending_album_covers',
 	'mlgmp_version',
+	'mlgmp_cleanup_guard',
+	'mlgmp_finished_sources',
+	'mlgmp_session_sources',
 ];
 
 foreach ( $options as $option ) {
@@ -44,11 +47,15 @@ foreach ( $options as $option ) {
 }
 delete_site_transient( 'mlgmp_github_release_v2' );
 delete_site_transient( 'mlgmp_github_release_latest' );
+delete_site_transient( 'ml_atu_ml_gallery_migrator_pro' );
+delete_site_transient( 'ml_atu_ml_gallery_migrator_pro_falha' );
+delete_site_option( 'ml_atu_ml_gallery_migrator_pro_ultima' );
 
 /**
  * 3. Note: We DO NOT remove physical files in /wp-content/ml-gallery/
  * because they are considered migrated assets belonging to the user's library.
  * The plugin is a migrator; the assets stay.
+ * A cópia de segurança em /wp-content/ml-gallery-backup/ também fica: é da pessoa.
  */
 
 /**

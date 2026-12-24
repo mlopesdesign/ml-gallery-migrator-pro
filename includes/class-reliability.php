@@ -83,10 +83,10 @@ final class Reliability {
 		global $wpdb;
 
 		$tables = [
-			'galleries'   => $wpdb->prefix . 'mlgp_galleries',
-			'albums'      => $wpdb->prefix . 'mlgp_albums',
-			'items'       => $wpdb->prefix . 'mlgp_gallery_items',
-			'album_links' => $wpdb->prefix . 'mlgp_album_items',
+			'galleries'   => GalleryPro::table( 'galleries' ),
+			'albums'      => GalleryPro::table( 'albums' ),
+			'items'       => GalleryPro::table( 'gallery_items' ),
+			'album_links' => GalleryPro::table( 'album_items' ),
 		];
 
 		$metrics = [
@@ -125,7 +125,7 @@ final class Reliability {
 		// Logical item count: collapse basename variants (jpg+webp = 1 logical image).
 		$metrics['items_logical'] = $metrics['items'];
 		if ( $available['items'] && $metrics['items'] > 0 ) {
-			$ti = $wpdb->prefix . 'mlgp_gallery_items';
+			$ti = GalleryPro::table( 'gallery_items' );
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 			$filenames = $wpdb->get_col( "SELECT file_name FROM {$ti} WHERE file_name != '' AND file_name IS NOT NULL LIMIT 500000" );
 			if ( ! empty( $filenames ) ) {
@@ -177,7 +177,7 @@ final class Reliability {
 			'orphan'  => 0,
 		];
 
-		$map_table = Installer::tables()['id_map'];
+		$map_table = MigratorInstaller::tables()['id_map'];
 
 		if ( $session_matches ) {
 			// Use current session.
@@ -221,7 +221,7 @@ final class Reliability {
 		}
 
 		if ( $session_matches && ! empty( $state['session_id'] ) ) {
-			$log_table = Installer::tables()['migration_log'];
+			$log_table = MigratorInstaller::tables()['migration_log'];
 			$log_rows  = $wpdb->get_results(
 				$wpdb->prepare(
 					"SELECT level, COUNT(*) AS total
@@ -353,22 +353,22 @@ final class Reliability {
 		$remaining      = (array) $recon_data['remaining'];
 
 		$lines   = [];
-		$lines[] = 'ML Gallery Migrator Pro - Final Integrity Report';
+		$lines[] = 'ML Gallery Migrator Pro - Relatório final de integridade';
 		$lines[] = 'Origem: ' . $source_meta['label'];
-		$lines[] = 'Status: ' . (string) $status_data['headline'];
+		$lines[] = 'Situação: ' . (string) $status_data['headline'];
 		$lines[] = '';
-		$lines[] = 'Source Snapshot';
+		$lines[] = 'Retrato da origem';
 		$lines[] = sprintf(
-			'Galleries: %d | Albums: %d | Images: %d | Shortcodes: %d',
+			'Galerias: %d | Álbuns: %d | Imagens: %d | Shortcodes: %d',
 			(int) $source_metrics['galleries'],
 			(int) $source_metrics['albums'],
 			(int) $source_metrics['images'],
 			(int) $source_metrics['shortcodes']
 		);
 		$lines[] = '';
-		$lines[] = 'Destination Snapshot';
+		$lines[] = 'Retrato do destino';
 		$lines[] = sprintf(
-			'Galleries: %d | Albums: %d | Items: %d | Album Links: %d | Gallery Dirs: %d',
+			'Galerias: %d | Álbuns: %d | Itens: %d | Vínculos de álbum: %d | Pastas de galeria: %d',
 			(int) $dest_metrics['galleries'],
 			(int) $dest_metrics['albums'],
 			(int) $dest_metrics['items'],
@@ -376,9 +376,9 @@ final class Reliability {
 			(int) $dest_metrics['gallery_dirs']
 		);
 		$lines[] = '';
-		$lines[] = 'Reconciliation Summary';
+		$lines[] = 'Resumo da conciliação';
 		$lines[] = sprintf(
-			'Mapped Galleries: %d | Mapped Albums: %d | Mapped Images: %d | Orphans: %d | Converted Shortcodes: %d',
+			'Galerias mapeadas: %d | Álbuns mapeados: %d | Imagens mapeadas: %d | Órfãos: %d | Shortcodes convertidos: %d',
 			(int) $mapped['gallery'],
 			(int) $mapped['album'],
 			(int) $mapped['image'],
@@ -386,7 +386,7 @@ final class Reliability {
 			(int) $recon_data['shortcodes']
 		);
 		$lines[] = sprintf(
-			'Remaining Galleries: %d | Remaining Albums: %d | Remaining Images: %d | Remaining Shortcodes: %d',
+			'Galerias restantes: %d | Álbuns restantes: %d | Imagens restantes: %d | Shortcodes restantes: %d',
 			(int) $remaining['galleries'],
 			(int) $remaining['albums'],
 			(int) $remaining['images'],

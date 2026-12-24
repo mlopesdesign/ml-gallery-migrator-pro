@@ -68,21 +68,21 @@ final class Repair {
 
 	private function dest_gallery_exists( int $dest_id ): bool {
 		global $wpdb;
-		$tg = $wpdb->prefix . 'mlgp_galleries';
+		$tg = GalleryPro::table( 'galleries' );
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 		return (bool) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$tg} WHERE id = %d LIMIT 1", $dest_id ) );
 	}
 
 	private function dest_album_exists( int $dest_id ): bool {
 		global $wpdb;
-		$ta = $wpdb->prefix . 'mlgp_albums';
+		$ta = GalleryPro::table( 'albums' );
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 		return (bool) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$ta} WHERE id = %d LIMIT 1", $dest_id ) );
 	}
 
 	private function get_dest_gallery_slug( int $dest_id ): string {
 		global $wpdb;
-		$tg = $wpdb->prefix . 'mlgp_galleries';
+		$tg = GalleryPro::table( 'galleries' );
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 		return (string) ( $wpdb->get_var( $wpdb->prepare( "SELECT slug FROM {$tg} WHERE id = %d LIMIT 1", $dest_id ) ) ?? '' );
 	}
@@ -92,7 +92,7 @@ final class Repair {
 	 */
 	private function dest_gallery_item_count( int $gallery_id ): int {
 		global $wpdb;
-		$ti = $wpdb->prefix . 'mlgp_gallery_items';
+		$ti = GalleryPro::table( 'gallery_items' );
 		if ( ! $this->table_exists( $ti ) ) {
 			return 0;
 		}
@@ -191,7 +191,7 @@ final class Repair {
 	 */
 	private function dest_gallery_logical_item_count( int $gallery_id ): int {
 		global $wpdb;
-		$ti = $wpdb->prefix . 'mlgp_gallery_items';
+		$ti = GalleryPro::table( 'gallery_items' );
 		if ( ! $this->table_exists( $ti ) ) {
 			return 0;
 		}
@@ -219,7 +219,7 @@ final class Repair {
 	 */
 	private function find_dest_gallery_item_logical( int $gallery_id, int $source_pid, string $file_path, string $file_name ): int {
 		global $wpdb;
-		$ti      = $wpdb->prefix . 'mlgp_gallery_items';
+		$ti      = GalleryPro::table( 'gallery_items' );
 		$columns = $this->get_gallery_item_columns();
 
 		// Priority 1: source_pid.
@@ -319,8 +319,8 @@ final class Repair {
 		];
 
 		try {
-			$id_map = Installer::tables()['id_map'];
-			$tai    = $wpdb->prefix . 'mlgp_album_items';
+			$id_map = MigratorInstaller::tables()['id_map'];
+			$tai    = GalleryPro::table( 'album_items' );
 
 			if ( ! $this->table_exists( $tai ) ) {
 				$result['message'] = __( 'Tabela mlgp_album_items não encontrada.', 'ml-gallery-migrator-pro' );
@@ -494,7 +494,7 @@ final class Repair {
 							$mlgp_album_id, $item_type, $dest_item_id, $src_item_id
 						) );
 					} else {
-						$logger->error( sprintf( 'DB error inserting album_item: album=%d %s=%d', $mlgp_album_id, $item_type, $dest_item_id ) );
+						$logger->error( sprintf( 'Erro no banco ao gravar item do álbum: álbum=%d %s=%d', $mlgp_album_id, $item_type, $dest_item_id ) );
 					}
 				}
 
@@ -563,7 +563,7 @@ final class Repair {
 		if ( null !== $this->repair_gi_columns ) {
 			return $this->repair_gi_columns;
 		}
-		$ti      = $wpdb->prefix . 'mlgp_gallery_items';
+		$ti      = GalleryPro::table( 'gallery_items' );
 		$this->repair_gi_columns = [];
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.PreparedSQL.NotPrepared
 		$results = $wpdb->get_results( 'SHOW COLUMNS FROM ' . $ti, ARRAY_A );
@@ -587,7 +587,7 @@ final class Repair {
 	 */
 	private function find_dest_gallery_item( int $gallery_id, int $source_pid, string $file_path, string $file_name ): int {
 		global $wpdb;
-		$ti      = $wpdb->prefix . 'mlgp_gallery_items';
+		$ti      = GalleryPro::table( 'gallery_items' );
 		$columns = $this->get_gallery_item_columns();
 
 		// Priority 1: source_pid (most reliable).
@@ -638,7 +638,7 @@ final class Repair {
 	 */
 	private function repair_insert_gallery_item( array $data ): array {
 		global $wpdb;
-		$ti      = $wpdb->prefix . 'mlgp_gallery_items';
+		$ti      = GalleryPro::table( 'gallery_items' );
 		$columns = $this->get_gallery_item_columns();
 		$now     = current_time( 'mysql' );
 
@@ -773,7 +773,7 @@ final class Repair {
 		];
 
 		try {
-			$ti = $wpdb->prefix . 'mlgp_gallery_items';
+			$ti = GalleryPro::table( 'gallery_items' );
 
 			if ( ! $this->table_exists( $ti ) ) {
 				$result['message'] = __( 'Tabela de destino não encontrada.', 'ml-gallery-migrator-pro' );
@@ -786,7 +786,7 @@ final class Repair {
 				return $result;
 			}
 
-			$id_map = Installer::tables()['id_map'];
+			$id_map = MigratorInstaller::tables()['id_map'];
 			$pp     = $wpdb->prefix . 'ngg_pictures';
 
 			if ( ! $this->table_exists( $pp ) ) {
@@ -1066,8 +1066,8 @@ final class Repair {
 		];
 
 		try {
-			$id_map = Installer::tables()['id_map'];
-			$ti     = $wpdb->prefix . 'mlgp_gallery_items';
+			$id_map = MigratorInstaller::tables()['id_map'];
+			$ti     = GalleryPro::table( 'gallery_items' );
 			$pp     = $wpdb->prefix . 'ngg_pictures';
 			$tg_ngg = $wpdb->prefix . 'ngg_gallery';
 
@@ -1350,7 +1350,7 @@ final class Repair {
 		];
 
 		try {
-			$id_map     = Installer::tables()['id_map'];
+			$id_map     = MigratorInstaller::tables()['id_map'];
 			$session_id = $this->current_session_id();
 
 			if ( empty( $session_id ) ) {
@@ -1470,9 +1470,9 @@ final class Repair {
 		}
 
 		try {
-			$id_map  = Installer::tables()['id_map'];
-			$ti      = $wpdb->prefix . 'mlgp_gallery_items';
-			$tg_mlgp = $wpdb->prefix . 'mlgp_galleries';
+			$id_map  = MigratorInstaller::tables()['id_map'];
+			$ti      = GalleryPro::table( 'gallery_items' );
+			$tg_mlgp = GalleryPro::table( 'galleries' );
 			$tg_ngg  = $wpdb->prefix . 'ngg_gallery';
 			$pp      = $wpdb->prefix . 'ngg_pictures';
 
@@ -1521,7 +1521,7 @@ final class Repair {
 				$last_gid = $gid;
 				$result['galleries_scanned']++;
 
-				$title    = $ngg['title'] ?: $ngg['name'] ?: ( 'Gallery #' . $gid );
+				$title    = $ngg['title'] ?: $ngg['name'] ?: ( 'Galeria #' . $gid );
 				$ngg_path = (string) $ngg['path'];
 
 				// ── Step 3: Count source images ──────────────────────────────
@@ -1579,7 +1579,7 @@ final class Repair {
 								'source_id'  => $gid,
 								'dest_id'    => $dest_id,
 								'status'     => 'done',
-								'note'       => 'relinked by fix_orphans',
+								'note'       => 'religada pelo reparo de órfãos',
 								'created_at' => current_time( 'mysql' ),
 							], [ '%s', '%s', '%d', '%d', '%s', '%s', '%s' ] );
 							$result['mappings_relinked']++;
@@ -1754,7 +1754,7 @@ final class Repair {
 					// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
 					$wpdb->update(
 						$id_map,
-						[ 'status' => 'done', 'note' => 'recovered by fix_orphans' ],
+						[ 'status' => 'done', 'note' => 'recuperada pelo reparo de órfãos' ],
 						[ 'session_id' => 'orphan-recovery', 'entity_type' => 'gallery', 'source_id' => $gid ],
 						[ '%s', '%s' ],
 						[ '%s', '%s', '%d' ]
@@ -1828,11 +1828,11 @@ final class Repair {
 		];
 
 		try {
-			$id_map     = Installer::tables()['id_map'];
-			$tg         = $wpdb->prefix . 'mlgp_galleries';
-			$ti         = $wpdb->prefix . 'mlgp_gallery_items';
-			$ta         = $wpdb->prefix . 'mlgp_albums';
-			$tai        = $wpdb->prefix . 'mlgp_album_items';
+			$id_map     = MigratorInstaller::tables()['id_map'];
+			$tg         = GalleryPro::table( 'galleries' );
+			$ti         = GalleryPro::table( 'gallery_items' );
+			$ta         = GalleryPro::table( 'albums' );
+			$tai        = GalleryPro::table( 'album_items' );
 			$session_id = $this->current_session_id();
 
 			// ─── Source Snapshot ─────────────────────────────────────────
@@ -2055,12 +2055,12 @@ final class Repair {
 
 	public function ajax_repair_run(): void {
 		if ( ! current_user_can( 'manage_options' ) ) {
-			wp_send_json_error( [ 'message' => 'Forbidden' ], 403 );
+			wp_send_json_error( [ 'message' => __( 'Permissão negada.', 'ml-gallery-migrator-pro' ) ], 403 );
 		}
 
 		$nonce = isset( $_POST['nonce'] ) ? sanitize_text_field( wp_unslash( $_POST['nonce'] ) ) : '';
 		if ( ! wp_verify_nonce( $nonce, 'mlgmp_ajax' ) ) {
-			wp_send_json_error( [ 'message' => 'Invalid nonce' ], 403 );
+			wp_send_json_error( [ 'message' => __( 'A página ficou aberta tempo demais. Recarregue e tente de novo.', 'ml-gallery-migrator-pro' ) ], 403 );
 		}
 
 		$operation = isset( $_POST['operation'] ) ? sanitize_key( wp_unslash( $_POST['operation'] ) ) : '';
@@ -2068,10 +2068,14 @@ final class Repair {
 		// Licença: sem teste/licença, os reparos que copiam ou recriam itens ficam travados.
 		// A auditoria de integridade (só leitura) continua liberada.
 		if ( 'revalidate_integrity' !== $operation ) {
-			License::guard_write( true );
+			MigratorLicense::guard_write( true );
+			$contract = GalleryPro::message();
+			if ( '' !== $contract ) {
+				wp_send_json_error( [ 'message' => $contract ], 409 );
+			}
 		}
 
-		$source    =isset( $_POST['source'] )    ? sanitize_key( wp_unslash( $_POST['source'] ) )    : 'ngg';
+		$source    = isset( $_POST['source'] )    ? sanitize_key( wp_unslash( $_POST['source'] ) )    : 'ngg';
 		$cursor    = isset( $_POST['cursor'] )     ? absint( wp_unslash( $_POST['cursor'] ) )           : 0;
 
 		if ( ! in_array( $source, [ 'ngg', 'photo_gallery' ], true ) ) {
@@ -2120,7 +2124,7 @@ final class Repair {
 				$result = $this->revalidate_integrity( $source );
 				break;
 			default:
-				wp_send_json_error( [ 'message' => 'Unknown operation' ], 400 );
+				wp_send_json_error( [ 'message' => __( 'Operação de reparo desconhecida.', 'ml-gallery-migrator-pro' ) ], 400 );
 				return;
 		}
 
@@ -2129,12 +2133,12 @@ final class Repair {
 
 	public function ajax_repair_status(): void {
 		if ( ! current_user_can( 'manage_options' ) ) {
-			wp_send_json_error( [ 'message' => 'Forbidden' ], 403 );
+			wp_send_json_error( [ 'message' => __( 'Permissão negada.', 'ml-gallery-migrator-pro' ) ], 403 );
 		}
 
 		$nonce = isset( $_REQUEST['nonce'] ) ? sanitize_text_field( wp_unslash( $_REQUEST['nonce'] ) ) : '';
 		if ( ! wp_verify_nonce( $nonce, 'mlgmp_ajax' ) ) {
-			wp_send_json_error( [ 'message' => 'Invalid nonce' ], 403 );
+			wp_send_json_error( [ 'message' => __( 'A página ficou aberta tempo demais. Recarregue e tente de novo.', 'ml-gallery-migrator-pro' ) ], 403 );
 		}
 
 		$source = isset( $_REQUEST['source'] ) ? sanitize_key( wp_unslash( $_REQUEST['source'] ) ) : 'ngg';
@@ -2156,11 +2160,11 @@ final class Repair {
 	 */
 	public function ajax_audit_galleries(): void {
 		if ( ! current_user_can( 'manage_options' ) ) {
-			wp_send_json_error( [ 'message' => 'Forbidden' ], 403 );
+			wp_send_json_error( [ 'message' => __( 'Permissão negada.', 'ml-gallery-migrator-pro' ) ], 403 );
 		}
 		$nonce = isset( $_POST['nonce'] ) ? sanitize_text_field( wp_unslash( $_POST['nonce'] ) ) : '';
 		if ( ! wp_verify_nonce( $nonce, 'mlgmp_ajax' ) ) {
-			wp_send_json_error( [ 'message' => 'Invalid nonce' ], 403 );
+			wp_send_json_error( [ 'message' => __( 'A página ficou aberta tempo demais. Recarregue e tente de novo.', 'ml-gallery-migrator-pro' ) ], 403 );
 		}
 
 		// Capture any stray output (PHP notices/warnings) to keep response clean JSON.
@@ -2174,11 +2178,11 @@ final class Repair {
 		$page     = max( 1, absint( $_POST['page']     ?? 1 ) );
 		$per_page = max( 10, min( 200, absint( $_POST['per_page'] ?? 50 ) ) );
 
-		$id_map = Installer::tables()['id_map'];
-		$ti     = $wpdb->prefix . 'mlgp_gallery_items';
+		$id_map = MigratorInstaller::tables()['id_map'];
+		$ti     = GalleryPro::table( 'gallery_items' );
 
 		if ( ! $this->table_exists( $ti ) ) {
-			wp_send_json_error( [ 'message' => 'mlgp_gallery_items not found' ], 500 );
+			wp_send_json_error( [ 'message' => __( 'Tabela de fotos do ML Gallery Pro não encontrada.', 'ml-gallery-migrator-pro' ) ], 500 );
 		}
 
 		// Cross-session source→dest map (most recent per source_id).
@@ -2210,7 +2214,7 @@ final class Repair {
 				"SELECT gid, name, title, path FROM {$tg_ngg} ORDER BY gid ASC",
 				ARRAY_A
 			);
-			$tg_mlgp = $wpdb->prefix . 'mlgp_galleries';
+			$tg_mlgp = GalleryPro::table( 'galleries' );
 			foreach ( $all_ngg as $ng ) {
 				$sid = (int) $ng['gid'];
 				if ( isset( $src_to_dest[ $sid ] ) ) continue; // Already mapped.
@@ -2323,15 +2327,15 @@ final class Repair {
 	 */
 	public function ajax_recover_gallery(): void {
 		if ( ! current_user_can( 'manage_options' ) ) {
-			wp_send_json_error( [ 'message' => 'Forbidden' ], 403 );
+			wp_send_json_error( [ 'message' => __( 'Permissão negada.', 'ml-gallery-migrator-pro' ) ], 403 );
 		}
 		$nonce = isset( $_POST['nonce'] ) ? sanitize_text_field( wp_unslash( $_POST['nonce'] ) ) : '';
 		if ( ! wp_verify_nonce( $nonce, 'mlgmp_ajax' ) ) {
-			wp_send_json_error( [ 'message' => 'Invalid nonce' ], 403 );
+			wp_send_json_error( [ 'message' => __( 'A página ficou aberta tempo demais. Recarregue e tente de novo.', 'ml-gallery-migrator-pro' ) ], 403 );
 		}
 
 		// Licença: recuperar itens é uma migração parcial — travado sem teste/licença.
-		License::guard_write( true );
+		MigratorLicense::guard_write( true );
 
 		// Capture any stray output to keep response clean JSON.
 		ob_start();
@@ -2343,24 +2347,24 @@ final class Repair {
 		$dest_id = absint( $_POST['dest_id'] ?? 0 );
 
 		if ( ! $src_id || ! $dest_id ) {
-			wp_send_json_error( [ 'message' => 'src_id and dest_id are required' ], 400 );
+			wp_send_json_error( [ 'message' => __( 'Informe a galeria de origem e a de destino.', 'ml-gallery-migrator-pro' ) ], 400 );
 		}
 		if ( 'ngg' !== $source ) {
-			wp_send_json_error( [ 'message' => 'Only NGG source is supported' ], 400 );
+			wp_send_json_error( [ 'message' => __( 'Esta recuperação funciona só com o NextGEN.', 'ml-gallery-migrator-pro' ) ], 400 );
 		}
 		if ( ! $this->dest_gallery_exists( $dest_id ) ) {
-			wp_send_json_error( [ 'message' => "dest_id={$dest_id} does not exist in mlgp_galleries" ] );
+			wp_send_json_error( [ 'message' => sprintf( __( 'A galeria de destino nº %d não existe no ML Gallery Pro.', 'ml-gallery-migrator-pro' ), $dest_id ) ] );
 		}
 
 		$gallery_slug = $this->get_dest_gallery_slug( $dest_id );
 		if ( ! $gallery_slug ) {
-			wp_send_json_error( [ 'message' => "No slug found for dest_id={$dest_id}" ] );
+			wp_send_json_error( [ 'message' => sprintf( __( 'A galeria de destino nº %d está sem endereço (slug).', 'ml-gallery-migrator-pro' ), $dest_id ) ] );
 		}
 
 		@set_time_limit( 60 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
 
 		$logger = new Logger( 'repair_engine', 'recover_gallery' );
-		$ti     = $wpdb->prefix . 'mlgp_gallery_items';
+		$ti     = GalleryPro::table( 'gallery_items' );
 		$pp     = $wpdb->prefix . 'ngg_pictures';
 		$tg_ngg = $wpdb->prefix . 'ngg_gallery';
 
@@ -2393,7 +2397,7 @@ final class Repair {
 		$out['images_total'] = count( $src_images );
 
 		if ( empty( $src_images ) ) {
-			$out['message'] = "Source gallery {$src_id} has no images.";
+			$out['message'] = sprintf( __( 'A galeria de origem nº %d não tem imagens.', 'ml-gallery-migrator-pro' ), $src_id );
 			wp_send_json_success( [ 'result' => $out ] );
 		}
 
@@ -2488,11 +2492,11 @@ final class Repair {
 	 */
 	public function ajax_audit_orphans(): void {
 		if ( ! current_user_can( 'manage_options' ) ) {
-			wp_send_json_error( [ 'message' => 'Forbidden' ], 403 );
+			wp_send_json_error( [ 'message' => __( 'Permissão negada.', 'ml-gallery-migrator-pro' ) ], 403 );
 		}
 		$nonce = isset( $_POST['nonce'] ) ? sanitize_text_field( wp_unslash( $_POST['nonce'] ) ) : '';
 		if ( ! wp_verify_nonce( $nonce, 'mlgmp_ajax' ) ) {
-			wp_send_json_error( [ 'message' => 'Invalid nonce' ], 403 );
+			wp_send_json_error( [ 'message' => __( 'A página ficou aberta tempo demais. Recarregue e tente de novo.', 'ml-gallery-migrator-pro' ) ], 403 );
 		}
 
 		ob_start();
@@ -2505,14 +2509,14 @@ final class Repair {
 		$page     = max( 1, absint( $_POST['page']     ?? 1 ) );
 		$per_page = max( 10, min( 200, absint( $_POST['per_page'] ?? 50 ) ) );
 
-		$id_map  = Installer::tables()['id_map'];
-		$ti      = $wpdb->prefix . 'mlgp_gallery_items';
+		$id_map  = MigratorInstaller::tables()['id_map'];
+		$ti      = GalleryPro::table( 'gallery_items' );
 		$tg_ngg  = $wpdb->prefix . 'ngg_gallery';
-		$tg_mlgp = $wpdb->prefix . 'mlgp_galleries';
+		$tg_mlgp = GalleryPro::table( 'galleries' );
 
 		if ( ! $this->table_exists( $tg_ngg ) ) {
 			ob_end_clean();
-			wp_send_json_error( [ 'message' => 'ngg_gallery table not found' ], 500 );
+			wp_send_json_error( [ 'message' => __( 'Tabela de galerias do NextGEN não encontrada.', 'ml-gallery-migrator-pro' ) ], 500 );
 		}
 
 		// Cross-session source→dest map.
@@ -2543,7 +2547,7 @@ final class Repair {
 
 		foreach ( $ngg_galleries as $ngg ) {
 			$gid   = (int) $ngg['gid'];
-			$title = $ngg['title'] ?: $ngg['name'] ?: ( 'Gallery #' . $gid );
+			$title = $ngg['title'] ?: $ngg['name'] ?: ( 'Galeria #' . $gid );
 
 			// Source logical count: DB (raw) + filesystem (deduplicated, WebP-preferred).
 			$src_db  = $this->ngg_gallery_image_count( $gid );
@@ -2631,15 +2635,15 @@ final class Repair {
 	 */
 	public function ajax_recover_orphan(): void {
 		if ( ! current_user_can( 'manage_options' ) ) {
-			wp_send_json_error( [ 'message' => 'Forbidden' ], 403 );
+			wp_send_json_error( [ 'message' => __( 'Permissão negada.', 'ml-gallery-migrator-pro' ) ], 403 );
 		}
 		$nonce = isset( $_POST['nonce'] ) ? sanitize_text_field( wp_unslash( $_POST['nonce'] ) ) : '';
 		if ( ! wp_verify_nonce( $nonce, 'mlgmp_ajax' ) ) {
-			wp_send_json_error( [ 'message' => 'Invalid nonce' ], 403 );
+			wp_send_json_error( [ 'message' => __( 'A página ficou aberta tempo demais. Recarregue e tente de novo.', 'ml-gallery-migrator-pro' ) ], 403 );
 		}
 
 		// Licença: recuperar itens é uma migração parcial — travado sem teste/licença.
-		License::guard_write( true );
+		MigratorLicense::guard_write( true );
 
 		ob_start();
 
@@ -2651,32 +2655,32 @@ final class Repair {
 
 		if ( ! $src_id ) {
 			ob_end_clean();
-			wp_send_json_error( [ 'message' => 'src_id required' ], 400 );
+			wp_send_json_error( [ 'message' => __( 'Informe a galeria de origem.', 'ml-gallery-migrator-pro' ) ], 400 );
 		}
 		if ( ! $dest_id ) {
 			ob_end_clean();
-			wp_send_json_error( [ 'message' => "No destination for NGG gallery {$src_id} — cannot recover without risk of duplication." ] );
+			wp_send_json_error( [ 'message' => sprintf( __( 'A galeria nº %d do NextGEN não tem destino. Recuperar assim poderia duplicar fotos.', 'ml-gallery-migrator-pro' ), $src_id ) ] );
 		}
 		if ( 'ngg' !== $source ) {
 			ob_end_clean();
-			wp_send_json_error( [ 'message' => 'Only NGG source supported' ], 400 );
+			wp_send_json_error( [ 'message' => __( 'Esta recuperação funciona só com o NextGEN.', 'ml-gallery-migrator-pro' ) ], 400 );
 		}
 		if ( ! $this->dest_gallery_exists( $dest_id ) ) {
 			ob_end_clean();
-			wp_send_json_error( [ 'message' => "dest_id={$dest_id} not found in mlgp_galleries" ] );
+			wp_send_json_error( [ 'message' => sprintf( __( 'A galeria de destino nº %d não existe no ML Gallery Pro.', 'ml-gallery-migrator-pro' ), $dest_id ) ] );
 		}
 
 		$gallery_slug = $this->get_dest_gallery_slug( $dest_id );
 		if ( ! $gallery_slug ) {
 			ob_end_clean();
-			wp_send_json_error( [ 'message' => "No slug for dest_id={$dest_id}" ] );
+			wp_send_json_error( [ 'message' => sprintf( __( 'A galeria de destino nº %d está sem endereço (slug).', 'ml-gallery-migrator-pro' ), $dest_id ) ] );
 		}
 
 		@set_time_limit( 60 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
 
 		$logger = new Logger( 'repair_engine', 'recover_orphan' );
-		$id_map  = Installer::tables()['id_map'];
-		$ti      = $wpdb->prefix . 'mlgp_gallery_items';
+		$id_map  = MigratorInstaller::tables()['id_map'];
+		$ti      = GalleryPro::table( 'gallery_items' );
 		$pp      = $wpdb->prefix . 'ngg_pictures';
 		$tg_ngg  = $wpdb->prefix . 'ngg_gallery';
 
@@ -2708,7 +2712,7 @@ final class Repair {
 				'source_id'  => $src_id,
 				'dest_id'    => $dest_id,
 				'status'     => 'done',
-				'note'       => 'recovered by ajax_recover_orphan',
+				'note'       => 'recuperada pelo reparo de órfãos',
 				'created_at' => current_time( 'mysql' ),
 			], [ '%s', '%s', '%d', '%d', '%s', '%s', '%s' ] );
 			$out['relinked'] = true;
@@ -2765,7 +2769,7 @@ final class Repair {
 		$out['images_total'] = count( $src_images );
 
 		if ( empty( $src_images ) ) {
-			$out['message'] = "No source images found for NGG gallery {$src_id}.";
+			$out['message'] = sprintf( __( 'Nenhuma imagem de origem na galeria nº %d do NextGEN.', 'ml-gallery-migrator-pro' ), $src_id );
 			ob_end_clean();
 			wp_send_json_success( [ 'result' => $out ] );
 		}

@@ -11,9 +11,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-final class Admin {
+final class MigratorAdmin {
 
-	private static ?Admin $instance = null;
+	private static ?MigratorAdmin $instance = null;
 
 	public static function instance(): self {
 		if ( null === self::$instance ) {
@@ -124,7 +124,7 @@ final class Admin {
 		switch ( $status ) {
 			case 'done':
 				printf(
-					esc_html__( 'Limpeza de %1$s concluída. Tabelas: %2$d | options/transients: %3$d | usermeta: %4$d | cron: %5$d | pastas: %6$d', 'ml-gallery-migrator-pro' ),
+					esc_html__( 'Limpeza de %1$s concluída. Tabelas: %2$d | opções e temporários: %3$d | dados de usuário: %4$d | tarefas agendadas: %5$d | pastas: %6$d', 'ml-gallery-migrator-pro' ),
 					esc_html( $label ),
 					(int) ( $data['tables'] ?? 0 ),
 					(int) ( $data['options'] ?? 0 ),
@@ -132,6 +132,10 @@ final class Admin {
 					(int) ( $data['cron'] ?? 0 ),
 					(int) ( $data['dirs'] ?? 0 )
 				);
+				break;
+			case 'locked':
+				/* translators: %s: plugin de origem */
+				printf( esc_html__( 'Nada foi apagado do %s. A limpeza é feita pelo painel: confira as fotos, crie a cópia de segurança e digite a palavra de confirmação.', 'ml-gallery-migrator-pro' ), esc_html( $label ) );
 				break;
 			case 'active':
 				printf( esc_html__( 'A limpeza foi bloqueada porque %s ainda está ativo.', 'ml-gallery-migrator-pro' ), esc_html( $label ) );
@@ -167,31 +171,31 @@ final class Admin {
 			'ngg'           => NGGCleaner::scan(),
 			'photo_gallery' => PhotoGalleryCleaner::scan(),
 		];
-		$license       = License::summary();
+		$contract      = $mlgp_ok ? GalleryPro::message() : '';
+		$license       = MigratorLicense::summary();
+		$titles        = [
+			'migration' => __( 'Motor de Cópia', 'ml-gallery-migrator-pro' ),
+			'config'    => __( 'Configuração', 'ml-gallery-migrator-pro' ),
+			'repair'    => __( 'Reparo', 'ml-gallery-migrator-pro' ),
+			'license'   => __( 'Licença', 'ml-gallery-migrator-pro' ),
+		];
 
 		?>
 		<div class="wrap mlgp-shell">
 			<div class="mlgp-shell__hero">
 				<div class="mlgp-shell__brand">
-					<div class="mlgp-shell__mark">
-						<?php if ( $mlgp_ok ) : ?>
-							<img src="<?php echo esc_url( WP_PLUGIN_URL . '/ml-gallery-pro/assets/images/logo.png' ); ?>" alt="ML Gallery Pro">
-						<?php else : ?>
-							<span style="font-size: 32px;">⚡</span>
-						<?php endif; ?>
-					</div>
-					<div class="mlgp-shell__copy">
-						<span class="mlgp-shell__eyebrow"><?php esc_html_e( 'Utilitário Complementar', 'ml-gallery-migrator-pro' ); ?></span>
-						<h1><?php esc_html_e( 'ML Gallery Migrator Pro', 'ml-gallery-migrator-pro' ); ?></h1>
-						<p><?php esc_html_e( 'Copiador oficial de acervo do NextGEN Gallery e Photo Gallery para a estrutura inteligente do ML Gallery Pro.', 'ml-gallery-migrator-pro' ); ?></p>
+					<div class="mlgp-shell__mark"><img src="<?php echo esc_url( MLGMP_URL . 'assets/images/logo-ml.svg' ); ?>" alt="ML Lopes Design"></div>
+					<div class="mlgp-shell__name">
+						<div class="mlgp-shell__product" translate="no">ML Gallery Migrator Pro</div>
+						<div class="mlgp-shell__subtitle"><?php esc_html_e( 'Migração de galerias', 'ml-gallery-migrator-pro' ); ?></div>
 					</div>
 				</div>
 				<div class="mlgp-shell__meta">
-					<span class="mlgp-shell__version">v<?php echo esc_html( MLGMP_VERSION ); ?></span>
 					<div class="mlgp-shell__tags">
 						<span class="mlgp-shell__tag"><?php echo esc_html( sprintf( __( 'Licença: %s', 'ml-gallery-migrator-pro' ), $license['label'] ) ); ?></span>
 						<span class="mlgp-shell__tag"><?php echo esc_html( sprintf( __( 'Origem atual: %s', 'ml-gallery-migrator-pro' ), $source_meta['label'] ) ); ?></span>
 					</div>
+					<span class="mlgp-shell__version">v<?php echo esc_html( MLGMP_VERSION ); ?></span>
 				</div>
 			</div>
 
@@ -202,12 +206,20 @@ final class Admin {
 				<a class="mlgp-shell__tab <?php echo 'migration' === $tab ? 'is-active' : ''; ?>" href="<?php echo esc_url( admin_url( 'admin.php?page=' . MLGMP_SLUG . '&tab=migration' ) ); ?>"><?php esc_html_e( 'Motor de Cópia', 'ml-gallery-migrator-pro' ); ?></a>
 				<a class="mlgp-shell__tab <?php echo 'config' === $tab ? 'is-active' : ''; ?>" href="<?php echo esc_url( admin_url( 'admin.php?page=' . MLGMP_SLUG . '&tab=config' ) ); ?>"><?php esc_html_e( 'Configuração', 'ml-gallery-migrator-pro' ); ?></a>
 				<a class="mlgp-shell__tab <?php echo 'repair' === $tab ? 'is-active' : ''; ?>" href="<?php echo esc_url( admin_url( 'admin.php?page=' . MLGMP_SLUG . '&tab=repair' ) ); ?>"><?php esc_html_e( 'Reparo', 'ml-gallery-migrator-pro' ); ?></a>
-				<a class="mlgp-shell__tab <?php echo 'license' === $tab ? 'is-active' : ''; ?>" href="<?php echo esc_url( License::tab_url() ); ?>"><?php esc_html_e( 'Licença', 'ml-gallery-migrator-pro' ); ?></a>
+				<a class="mlgp-shell__tab <?php echo 'license' === $tab ? 'is-active' : ''; ?>" href="<?php echo esc_url( MigratorLicense::tab_url() ); ?>"><?php esc_html_e( 'Licença', 'ml-gallery-migrator-pro' ); ?></a>
 			</nav>
 
 			<div class="mlgp-shell__content" id="mlgmp-app">
+			<div class="mlgp-shell__copy">
+				<span class="mlgp-shell__eyebrow"><?php esc_html_e( 'Utilitário Complementar', 'ml-gallery-migrator-pro' ); ?></span>
+				<h1><?php echo esc_html( $titles[ $tab ] ?? $titles['migration'] ); ?></h1>
+				<p><?php esc_html_e( 'Copiador oficial de acervo do NextGEN Gallery e Photo Gallery para a estrutura inteligente do ML Gallery Pro.', 'ml-gallery-migrator-pro' ); ?></p>
+			</div>
+			<?php if ( '' !== $contract ) : ?>
+				<div class="mlgp-notice is-error is-inline"><?php echo esc_html( $contract ); ?></div>
+			<?php endif; ?>
 			<?php
-			if ( 'license' !== $tab && License::is_locked() ) {
+			if ( 'license' !== $tab && MigratorLicense::is_locked() ) {
 				$this->render_locked_banner();
 			}
 			if ( 'license' === $tab ) {
@@ -258,7 +270,7 @@ final class Admin {
 		$detection = 'photo_gallery' === $source ? PhotoGalleryReader::detect() : NGGReader::detect();
 		echo '<div class="mlgp-notice-stack" id="mlgmp-notice-stack">';
 		if ( $source_ok ) {
-			echo '<div class="mlgp-notice is-success"><strong>' . esc_html( sprintf( __( '✅ %s detectado.', 'ml-gallery-migrator-pro' ), $meta['label'] ) ) . '</strong> <small>' . sprintf( esc_html__( 'Tabelas: %s', 'ml-gallery-migrator-pro' ), implode( ', ', $detection['tables_found'] ) ) . '</small></div>';
+			echo '<div class="mlgp-notice is-success"><strong>' . esc_html( sprintf( __( '%s detectado.', 'ml-gallery-migrator-pro' ), $meta['label'] ) ) . '</strong> <small>' . sprintf( esc_html__( 'Tabelas: %s', 'ml-gallery-migrator-pro' ), implode( ', ', $detection['tables_found'] ) ) . '</small></div>';
 		}
 		echo '</div>';
 		if ( ! $source_ok ) {
@@ -356,6 +368,11 @@ final class Admin {
 			'ngg'           => $this->source_meta( 'ngg' ),
 			'photo_gallery' => $this->source_meta( 'photo_gallery' ),
 		];
+		$guards             = [
+			'ngg'           => CleanupGuard::summary( 'ngg' ),
+			'photo_gallery' => CleanupGuard::summary( 'photo_gallery' ),
+		];
+		$guard              = $guards[ $source ] ?? $guards['ngg'];
 		?>
 		<div class="mlgp-panel">
 			<div style="margin-bottom: 24px;">
@@ -412,7 +429,7 @@ final class Admin {
 							<?php echo esc_html( $s_label ); ?>
 						</label>
 					<?php endforeach; ?>
-					<label class="mlgmp-radio-label" style="border-left: 1px solid #ccc; padding-left: 10px;">
+					<label class="mlgmp-radio-label" style="border-left: 1px solid var(--mlgp-line); padding-left: 10px;">
 						<input type="checkbox" id="mlgmp-all-stages" checked />
 						<strong><?php esc_html_e( 'Tudo', 'ml-gallery-migrator-pro' ); ?></strong>
 					</label>
@@ -438,40 +455,59 @@ final class Admin {
 			<div class="mlgp-panel mlgmp-cleanup-card"
 				 data-current-source="<?php echo esc_attr( $source ); ?>"
 				 data-meta="<?php echo esc_attr( wp_json_encode( $cleanup_meta_map ) ); ?>"
-				 data-scans="<?php echo esc_attr( wp_json_encode( $cleanup_scans ) ); ?>">
+				 data-scans="<?php echo esc_attr( wp_json_encode( $cleanup_scans ) ); ?>"
+				 data-guards="<?php echo esc_attr( wp_json_encode( $guards ) ); ?>">
 				<div class="mlgmp-cleanup-card__head">
 					<div class="mlgmp-cleanup-card__top">
 						<h3 id="mlgmp-cleanup-title" class="mlgmp-cleanup-card__title"><?php echo esc_html( sprintf( __( 'Limpeza final do %s', 'ml-gallery-migrator-pro' ), $meta['label'] ) ); ?></h3>
 						<p id="mlgmp-cleanup-desc" class="mlgmp-cleanup-card__desc"><?php echo esc_html( $meta['cleanup_desc'] ); ?></p>
 
-						<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" id="mlgmp-cleanup-form" class="mlgmp-cleanup-card__form" onsubmit="return window.confirm(this.dataset.confirm || '<?php echo esc_js( $meta['cleanup_confirm'] ); ?>');">
-							<input type="hidden" name="action" id="mlgmp-cleanup-action" value="<?php echo esc_attr( $meta['cleanup_action'] ); ?>">
-							<?php wp_nonce_field( $meta['cleanup_nonce'], 'mlgmp_cleanup_nonce', false ); ?>
-							<button type="submit" id="mlgmp-cleanup-button" class="mlgp-button mlgp-button--danger mlgmp-cleanup-card__button" <?php echo ( $is_running || $is_paused || $cleanup_scan['plugin_active'] ) ? 'disabled' : ''; ?>>
-								<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14H6L5 6"></path><path d="M10 11v6"></path><path d="M14 11v6"></path><path d="M9 6V4h6v2"></path></svg>
-								<?php echo esc_html( $meta['cleanup_button'] ); ?>
-							</button>
-						</form>
+						<ol class="mlgmp-steps">
+							<li class="mlgmp-step" id="mlgmp-step-proof">
+								<strong class="mlgmp-step__title"><?php esc_html_e( '1. Conferir as fotos', 'ml-gallery-migrator-pro' ); ?></strong>
+								<p class="mlgmp-step__text" id="mlgmp-guard-proof" aria-live="polite"></p>
+								<div class="mlgmp-progress-bar-outer" id="mlgmp-guard-proof-bar" hidden><div class="mlgmp-progress-bar-inner"></div></div>
+								<ul class="mlgmp-step__list" id="mlgmp-guard-failures" hidden></ul>
+								<div class="mlgmp-step__actions">
+									<button type="button" class="mlgp-button mlgp-button--ghost" id="mlgmp-guard-verify"><?php esc_html_e( 'Conferir fotos', 'ml-gallery-migrator-pro' ); ?></button>
+									<button type="button" class="mlgp-button mlgp-button--ghost" id="mlgmp-guard-copy" hidden><?php esc_html_e( 'Copiar relatório', 'ml-gallery-migrator-pro' ); ?></button>
+								</div>
+							</li>
+							<li class="mlgmp-step" id="mlgmp-step-backup">
+								<strong class="mlgmp-step__title"><?php esc_html_e( '2. Cópia de segurança', 'ml-gallery-migrator-pro' ); ?></strong>
+								<p class="mlgmp-step__text" id="mlgmp-guard-backup" aria-live="polite"></p>
+								<div class="mlgmp-progress-bar-outer" id="mlgmp-guard-backup-bar" hidden><div class="mlgmp-progress-bar-inner"></div></div>
+								<ul class="mlgmp-step__list" id="mlgmp-guard-parts" hidden></ul>
+								<div class="mlgmp-step__actions">
+									<button type="button" class="mlgp-button mlgp-button--ghost" id="mlgmp-guard-backup-run"><?php esc_html_e( 'Criar cópia de segurança', 'ml-gallery-migrator-pro' ); ?></button>
+								</div>
+							</li>
+							<li class="mlgmp-step" id="mlgmp-step-clean">
+								<strong class="mlgmp-step__title"><?php esc_html_e( '3. Limpar', 'ml-gallery-migrator-pro' ); ?></strong>
+								<div id="mlgmp-cleanup-message" class="<?php echo $guard['free'] ? 'mlgmp-cleanup-card__hint' : 'mlgmp-cleanup-card__alert'; ?>" aria-live="polite"><?php echo esc_html( $guard['free'] ? __( 'Liberada. Digite a palavra para confirmar.', 'ml-gallery-migrator-pro' ) : __( 'Travada.', 'ml-gallery-migrator-pro' ) . ' ' . $guard['reason'] ); ?></div>
+								<label class="mlgmp-step__check">
+									<input type="checkbox" id="mlgmp-cleanup-allow-dirs" value="1">
+									<span id="mlgmp-cleanup-dirs-label"><?php echo esc_html( $meta['cleanup_dirs'] ); ?></span>
+								</label>
+								<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" id="mlgmp-cleanup-form" class="mlgmp-cleanup-card__form">
+									<input type="hidden" name="action" id="mlgmp-cleanup-action" value="<?php echo esc_attr( $meta['cleanup_action'] ); ?>">
+									<?php wp_nonce_field( $meta['cleanup_nonce'], 'mlgmp_cleanup_nonce', false ); ?>
+									<label class="mlgmp-step__word" for="mlgmp-cleanup-word"><?php echo esc_html( sprintf( __( 'Digite %s para confirmar', 'ml-gallery-migrator-pro' ), CleanupGuard::WORD ) ); ?></label>
+									<input type="text" id="mlgmp-cleanup-word" data-word="<?php echo esc_attr( CleanupGuard::WORD ); ?>" autocomplete="off" autocapitalize="characters" spellcheck="false" translate="no" <?php disabled( ! $guard['free'] ); ?>>
+									<button type="submit" id="mlgmp-cleanup-button" class="mlgp-button mlgp-button--danger mlgmp-cleanup-card__button" disabled>
+										<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14H6L5 6"></path><path d="M10 11v6"></path><path d="M14 11v6"></path><path d="M9 6V4h6v2"></path></svg>
+										<?php echo esc_html( $meta['cleanup_button'] ); ?>
+									</button>
+								</form>
+							</li>
+						</ol>
 
-						<?php if ( $cleanup_scan['plugin_active'] ) : ?>
-							<div id="mlgmp-cleanup-message" class="mlgmp-cleanup-card__alert"><?php echo esc_html( sprintf( __( 'Bloqueado: o %s ainda está ativo.', 'ml-gallery-migrator-pro' ), $meta['label'] ) ); ?></div>
-						<?php elseif ( $is_running || $is_paused ) : ?>
-							<div id="mlgmp-cleanup-message" class="mlgmp-cleanup-card__alert"><?php esc_html_e( 'Bloqueado: finalize ou cancele a migração antes de limpar.', 'ml-gallery-migrator-pro' ); ?></div>
-						<?php else : ?>
-							<div id="mlgmp-cleanup-message" class="mlgmp-cleanup-card__hint"><?php echo esc_html( sprintf( __( 'Liberado para limpeza definitiva do %s.', 'ml-gallery-migrator-pro' ), $meta['label'] ) ); ?></div>
-						<?php endif; ?>
-
-						<label style="display:flex;align-items:center;gap:7px;margin-top:10px;font-size:12px;color:var(--mlgp-muted);cursor:pointer;">
-							<input type="checkbox" id="mlgmp-cleanup-allow-dirs" value="1">
-							<?php esc_html_e( 'Remover também as pastas NGG (wp-content/gallery, cache/ngg)', 'ml-gallery-migrator-pro' ); ?>
-						</label>
-
-						<div id="mlgmp-cleanup-progress" style="display:none;margin-top:12px;padding:12px 14px;border:1px solid var(--mlgp-line);border-radius:10px;background:var(--mlgp-surface-soft);font-size:12px;">
+						<div id="mlgmp-cleanup-progress" style="display:none;margin-top:12px;padding:12px 14px;border:1px solid var(--mlgp-line);border-radius:3px;background:var(--mlgp-surface-soft);font-size:12px;">
 							<strong id="mlgmp-cleanup-prog-label" style="display:block;margin-bottom:8px;color:var(--mlgp-ink);"><?php esc_html_e( 'Iniciando limpeza…', 'ml-gallery-migrator-pro' ); ?></strong>
 							<div style="display:flex;gap:16px;flex-wrap:wrap;color:var(--mlgp-muted);">
-								<span><?php esc_html_e( 'Options:', 'ml-gallery-migrator-pro' ); ?> <strong id="mlgmp-cprog-options">—</strong></span>
-								<span><?php esc_html_e( 'Usermeta:', 'ml-gallery-migrator-pro' ); ?> <strong id="mlgmp-cprog-usermeta">—</strong></span>
-								<span><?php esc_html_e( 'Cron:', 'ml-gallery-migrator-pro' ); ?> <strong id="mlgmp-cprog-cron">—</strong></span>
+								<span><?php esc_html_e( 'Opções:', 'ml-gallery-migrator-pro' ); ?> <strong id="mlgmp-cprog-options">—</strong></span>
+								<span><?php esc_html_e( 'Dados de usuário:', 'ml-gallery-migrator-pro' ); ?> <strong id="mlgmp-cprog-usermeta">—</strong></span>
+								<span><?php esc_html_e( 'Tarefas agendadas:', 'ml-gallery-migrator-pro' ); ?> <strong id="mlgmp-cprog-cron">—</strong></span>
 								<span><?php esc_html_e( 'Tabelas:', 'ml-gallery-migrator-pro' ); ?> <strong id="mlgmp-cprog-tables">—</strong></span>
 								<span><?php esc_html_e( 'Pastas:', 'ml-gallery-migrator-pro' ); ?> <strong id="mlgmp-cprog-dirs">—</strong></span>
 							</div>
@@ -480,9 +516,9 @@ final class Admin {
 
 					<div class="mlgmp-cleanup-card__stats">
 						<div class="mlgmp-cleanup-stat"><span id="mlgmp-cleanup-tables" class="mlgmp-cleanup-stat__value"><?php echo esc_html( (string) $cleanup_scan['tables_count'] ); ?></span><span class="mlgmp-cleanup-stat__label"><?php esc_html_e( 'Tabelas', 'ml-gallery-migrator-pro' ); ?></span></div>
-						<div class="mlgmp-cleanup-stat"><span id="mlgmp-cleanup-options" class="mlgmp-cleanup-stat__value"><?php echo esc_html( (string) $cleanup_scan['options_count'] ); ?></span><span class="mlgmp-cleanup-stat__label"><?php esc_html_e( 'Options / Transients', 'ml-gallery-migrator-pro' ); ?></span></div>
-						<div class="mlgmp-cleanup-stat"><span id="mlgmp-cleanup-usermeta" class="mlgmp-cleanup-stat__value"><?php echo esc_html( (string) $cleanup_scan['usermeta_count'] ); ?></span><span class="mlgmp-cleanup-stat__label"><?php esc_html_e( 'Usermeta', 'ml-gallery-migrator-pro' ); ?></span></div>
-						<div class="mlgmp-cleanup-stat"><span id="mlgmp-cleanup-cron" class="mlgmp-cleanup-stat__value"><?php echo esc_html( (string) $cleanup_scan['cron_count'] ); ?></span><span class="mlgmp-cleanup-stat__label"><?php esc_html_e( 'Cron Hooks', 'ml-gallery-migrator-pro' ); ?></span></div>
+						<div class="mlgmp-cleanup-stat"><span id="mlgmp-cleanup-options" class="mlgmp-cleanup-stat__value"><?php echo esc_html( (string) $cleanup_scan['options_count'] ); ?></span><span class="mlgmp-cleanup-stat__label"><?php esc_html_e( 'Opções e temporários', 'ml-gallery-migrator-pro' ); ?></span></div>
+						<div class="mlgmp-cleanup-stat"><span id="mlgmp-cleanup-usermeta" class="mlgmp-cleanup-stat__value"><?php echo esc_html( (string) $cleanup_scan['usermeta_count'] ); ?></span><span class="mlgmp-cleanup-stat__label"><?php esc_html_e( 'Dados de usuário', 'ml-gallery-migrator-pro' ); ?></span></div>
+						<div class="mlgmp-cleanup-stat"><span id="mlgmp-cleanup-cron" class="mlgmp-cleanup-stat__value"><?php echo esc_html( (string) $cleanup_scan['cron_count'] ); ?></span><span class="mlgmp-cleanup-stat__label"><?php esc_html_e( 'Tarefas agendadas', 'ml-gallery-migrator-pro' ); ?></span></div>
 						<div class="mlgmp-cleanup-stat"><span id="mlgmp-cleanup-dirs" class="mlgmp-cleanup-stat__value"><?php echo esc_html( (string) $cleanup_scan['dirs_count'] ); ?></span><span class="mlgmp-cleanup-stat__label"><?php esc_html_e( 'Pastas', 'ml-gallery-migrator-pro' ); ?></span></div>
 					</div>
 				</div>
@@ -525,7 +561,7 @@ final class Admin {
 					class="mlgp-button mlgp-button--ghost"
 					<?php echo $is_running ? 'disabled' : ''; ?>>
 					<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right:6px"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.22-10.27l-5.12 5.12"></path></svg>
-					<?php esc_html_e( 'Reset', 'ml-gallery-migrator-pro' ); ?>
+					<?php esc_html_e( 'Zerar', 'ml-gallery-migrator-pro' ); ?>
 				</button>
 			</div>
 		</div>
@@ -545,7 +581,7 @@ final class Admin {
 			<div style="margin-bottom: 24px;">
 				<h2 style="margin: 0; font-size: 16px; font-weight: 600;"><?php esc_html_e( 'Progresso por Etapa', 'ml-gallery-migrator-pro' ); ?></h2>
 			</div>
-			<div style="flex: 1; display: flex; flex-direction: column; justify-content: center;">
+			<div style="flex: 1; display: flex; flex-direction: column;">
 				<div class="mlgmp-table-scroll">
 					<table class="mlgmp-table">
 						<thead>
@@ -553,7 +589,7 @@ final class Admin {
 							<th><?php esc_html_e( 'Etapa', 'ml-gallery-migrator-pro' ); ?></th>
 							<th><?php esc_html_e( 'Convertidos', 'ml-gallery-migrator-pro' ); ?></th>
 							<th><?php esc_html_e( 'Órfãos', 'ml-gallery-migrator-pro' ); ?></th>
-							<th><?php esc_html_e( 'Ignorados (Rev/Draft)', 'ml-gallery-migrator-pro' ); ?></th>
+							<th><?php esc_html_e( 'Ignorados (revisão ou rascunho)', 'ml-gallery-migrator-pro' ); ?></th>
 							<th><?php esc_html_e( 'Erros Reais', 'ml-gallery-migrator-pro' ); ?></th>
 						</tr>
 						</thead>
@@ -594,7 +630,7 @@ final class Admin {
 		<div class="mlgp-panel" id="mlgmp-reliability-panel">
 			<div class="mlgmp-analysis-head">
 				<div>
-					<h2 class="mlgmp-analysis-title"><?php esc_html_e( 'Reliability Layer', 'ml-gallery-migrator-pro' ); ?></h2>
+					<h2 class="mlgmp-analysis-title"><?php esc_html_e( 'Conferência da migração', 'ml-gallery-migrator-pro' ); ?></h2>
 					<p class="mlgmp-analysis-subtitle"><?php esc_html_e( 'Leitura paralela e somente-para-auditoria da origem, do destino e da conciliação desta sessão.', 'ml-gallery-migrator-pro' ); ?></p>
 				</div>
 				<div class="mlgmp-analysis-tabs" role="tablist" aria-label="<?php esc_attr_e( 'Abas de confiabilidade', 'ml-gallery-migrator-pro' ); ?>">
@@ -629,7 +665,7 @@ final class Admin {
 					<div class="mlgmp-reliability-grid">
 						<article class="mlgmp-reliability-card">
 							<div class="mlgmp-reliability-card__head">
-								<h3 class="mlgmp-reliability-card__title"><?php esc_html_e( 'Source Snapshot', 'ml-gallery-migrator-pro' ); ?></h3>
+								<h3 class="mlgmp-reliability-card__title"><?php esc_html_e( 'Retrato da origem', 'ml-gallery-migrator-pro' ); ?></h3>
 								<span class="mlgmp-reliability-pill <?php echo ! empty( $source_card['detected'] ) ? 'is-success' : 'is-danger'; ?>"><?php echo esc_html( ! empty( $source_card['detected'] ) ? __( 'Detectado', 'ml-gallery-migrator-pro' ) : __( 'Ausente', 'ml-gallery-migrator-pro' ) ); ?></span>
 							</div>
 							<p class="mlgmp-reliability-card__desc"><?php echo esc_html( sprintf( __( 'Leitura direta da origem %s com foco em inventário e presença estrutural.', 'ml-gallery-migrator-pro' ), $source_card['label'] ) ); ?></p>
@@ -648,7 +684,7 @@ final class Admin {
 
 						<article class="mlgmp-reliability-card">
 							<div class="mlgmp-reliability-card__head">
-								<h3 class="mlgmp-reliability-card__title"><?php esc_html_e( 'Destination Snapshot', 'ml-gallery-migrator-pro' ); ?></h3>
+								<h3 class="mlgmp-reliability-card__title"><?php esc_html_e( 'Retrato do destino', 'ml-gallery-migrator-pro' ); ?></h3>
 								<span class="mlgmp-reliability-pill <?php echo ! empty( $dest_card['ready'] ) ? 'is-success' : 'is-danger'; ?>"><?php echo esc_html( ! empty( $dest_card['ready'] ) ? __( 'Pronto', 'ml-gallery-migrator-pro' ) : __( 'Incompleto', 'ml-gallery-migrator-pro' ) ); ?></span>
 							</div>
 							<p class="mlgmp-reliability-card__desc"><?php esc_html_e( 'Visão consolidada do destino ML Gallery Pro sem interferir na escrita do motor de migração.', 'ml-gallery-migrator-pro' ); ?></p>
@@ -660,7 +696,7 @@ final class Admin {
 								$_items_logical = (int) ( $dest_metrics['items_logical'] ?? $_items_raw );
 								if ( $_items_logical < $_items_raw ) {
 									$this->render_reliability_metric(
-										sprintf( __( 'Itens MLGP (raw: %d)', 'ml-gallery-migrator-pro' ), $_items_raw ),
+										sprintf( __( 'Itens MLGP (total: %d)', 'ml-gallery-migrator-pro' ), $_items_raw ),
 										$_items_logical
 									);
 								} else {
@@ -670,15 +706,15 @@ final class Admin {
 								<?php $this->render_reliability_metric( __( 'Pastas mídia', 'ml-gallery-migrator-pro' ), (int) $dest_metrics['gallery_dirs'] ); ?>
 							</div>
 							<div class="mlgmp-reliability-tags">
-								<?php $this->render_reliability_tag( __( 'Tabela galleries', 'ml-gallery-migrator-pro' ), ! empty( $dest_card['available']['galleries'] ) ? __( 'OK', 'ml-gallery-migrator-pro' ) : __( 'Ausente', 'ml-gallery-migrator-pro' ) ); ?>
-								<?php $this->render_reliability_tag( __( 'Tabela items', 'ml-gallery-migrator-pro' ), ! empty( $dest_card['available']['items'] ) ? __( 'OK', 'ml-gallery-migrator-pro' ) : __( 'Ausente', 'ml-gallery-migrator-pro' ) ); ?>
+								<?php $this->render_reliability_tag( __( 'Tabela de galerias', 'ml-gallery-migrator-pro' ), ! empty( $dest_card['available']['galleries'] ) ? __( 'Pronta', 'ml-gallery-migrator-pro' ) : __( 'Ausente', 'ml-gallery-migrator-pro' ) ); ?>
+								<?php $this->render_reliability_tag( __( 'Tabela de fotos', 'ml-gallery-migrator-pro' ), ! empty( $dest_card['available']['items'] ) ? __( 'Pronta', 'ml-gallery-migrator-pro' ) : __( 'Ausente', 'ml-gallery-migrator-pro' ) ); ?>
 								<?php $this->render_reliability_tag( __( 'Raiz de mídia', 'ml-gallery-migrator-pro' ), wp_basename( $dest_card['media_root'] ) ); ?>
 							</div>
 						</article>
 
 						<article class="mlgmp-reliability-card">
 							<div class="mlgmp-reliability-card__head">
-								<h3 class="mlgmp-reliability-card__title"><?php esc_html_e( 'Reconciliation Summary', 'ml-gallery-migrator-pro' ); ?></h3>
+								<h3 class="mlgmp-reliability-card__title"><?php esc_html_e( 'Resumo da conciliação', 'ml-gallery-migrator-pro' ); ?></h3>
 								<span class="mlgmp-reliability-pill <?php echo ! empty( $recon_card['session_matches'] ) ? 'is-success' : 'is-neutral'; ?>"><?php echo esc_html( ! empty( $recon_card['session_matches'] ) ? __( 'Sessão vinculada', 'ml-gallery-migrator-pro' ) : __( 'Sem sessão desta origem', 'ml-gallery-migrator-pro' ) ); ?></span>
 							</div>
 							<p class="mlgmp-reliability-card__desc"><?php esc_html_e( 'Conciliação somente-leitura entre o inventário da origem e os mapas persistidos da sessão atual.', 'ml-gallery-migrator-pro' ); ?></p>
@@ -698,7 +734,7 @@ final class Admin {
 
 						<article class="mlgmp-reliability-card">
 							<div class="mlgmp-reliability-card__head">
-								<h3 class="mlgmp-reliability-card__title"><?php esc_html_e( 'Integrity Status', 'ml-gallery-migrator-pro' ); ?></h3>
+								<h3 class="mlgmp-reliability-card__title"><?php esc_html_e( 'Situação da integridade', 'ml-gallery-migrator-pro' ); ?></h3>
 								<span class="mlgmp-reliability-pill <?php echo 'is-' . esc_attr( $status_card['overall_tone'] ); ?>"><?php echo esc_html( $status_card['headline'] ); ?></span>
 							</div>
 							<p class="mlgmp-reliability-card__desc"><?php esc_html_e( 'Sinais de integridade operacional para revisão antes da validação final do acervo.', 'ml-gallery-migrator-pro' ); ?></p>
@@ -719,7 +755,7 @@ final class Admin {
 					<div class="mlgmp-reliability-report">
 						<div class="mlgmp-reliability-report__head">
 							<div>
-								<h3 class="mlgmp-reliability-report__title"><?php esc_html_e( 'Final Integrity Report', 'ml-gallery-migrator-pro' ); ?></h3>
+								<h3 class="mlgmp-reliability-report__title"><?php esc_html_e( 'Relatório final de integridade', 'ml-gallery-migrator-pro' ); ?></h3>
 								<p class="mlgmp-reliability-report__desc"><?php esc_html_e( 'Resumo executivo de integridade para fechamento da validação da migração.', 'ml-gallery-migrator-pro' ); ?></p>
 							</div>
 							<button type="button" class="mlgp-button mlgp-button--ghost mlgmp-btn-copy-report" data-report-text="<?php echo esc_attr( $report['report_text'] ); ?>">
@@ -793,7 +829,7 @@ if ( $_it_l < $_it_r ) {
 					<label><input type="checkbox" class="mlgmp-log-filter" value="warning" checked> Aviso</label>
 					<label><input type="checkbox" class="mlgmp-log-filter" value="error" checked> Erro</label>
 					<label><input type="checkbox" class="mlgmp-log-filter" value="orphan" checked> Órfão</label>
-					<label><input type="checkbox" class="mlgmp-log-filter" value="debug"> Debug</label>
+					<label><input type="checkbox" class="mlgmp-log-filter" value="debug"> Detalhes</label>
 				</div>
 				<div style="display: flex; gap: 8px;">
 					<button type="button" id="mlgmp-btn-copy-log" class="mlgp-button mlgp-button--accent">
@@ -812,7 +848,7 @@ if ( $_it_l < $_it_r ) {
 						<div class="mlgmp-log__entry mlgmp-log__entry--<?php echo esc_attr( $entry['level'] ); ?>">
 							<span class="mlgmp-log__time"><?php echo esc_html( $entry['created_at'] ); ?></span>
 							<span class="mlgmp-log__badge mlgmp-badge--<?php echo esc_attr( $entry['level'] ); ?>">
-								<?php echo esc_html( strtoupper( $entry['level'] ) ); ?>
+								<?php echo esc_html( self::level_label( (string) $entry['level'] ) ); ?>
 							</span>
 							<span class="mlgmp-log__stage">[<?php echo esc_html( $entry['stage'] ); ?>]</span>
 							<span class="mlgmp-log__msg"><?php echo esc_html( $entry['message'] ); ?></span>
@@ -824,7 +860,7 @@ if ( $_it_l < $_it_r ) {
 				<span id="mlgmp-log-count"><?php printf( esc_html( _n( '%d entrada', '%d entradas', count( $entries ), 'ml-gallery-migrator-pro' ) ), count( $entries ) ); ?></span>
 				<label class="mlgmp-autoscroll-label">
 					<input type="checkbox" id="mlgmp-autoscroll" checked>
-					<?php esc_html_e( 'Auto-scroll', 'ml-gallery-migrator-pro' ); ?>
+					<?php esc_html_e( 'Rolagem automática', 'ml-gallery-migrator-pro' ); ?>
 				</label>
 				<span id="mlgmp-last-id" data-id="<?php echo esc_attr( ! empty( $entries ) ? (int) $entries[0]['id'] : 0 ); ?>"></span>
 			</div>
@@ -835,6 +871,17 @@ if ( $_it_l < $_it_r ) {
 	// -----------------------------------------------------------------------
 	// Label helpers
 	// -----------------------------------------------------------------------
+
+	private static function level_label( string $level ): string {
+		$map = [
+			'info'    => 'INFO',
+			'warning' => 'AVISO',
+			'error'   => 'ERRO',
+			'orphan'  => 'ÓRFÃO',
+			'debug'   => 'DETALHE',
+		];
+		return $map[ $level ] ?? strtoupper( $level );
+	}
 
 	private function status_label( string $status ): string {
 		$map = [
@@ -899,7 +946,7 @@ if ( $_it_l < $_it_r ) {
 								min="1"
 								max="500"
 								value="<?php echo esc_attr( (int) $settings['batch_size'] ); ?>"
-								style="min-height: 42px; padding: 10px 12px; border: 1px solid var(--mlgp-line); border-radius: 10px; background: var(--mlgp-surface-soft); color: var(--mlgp-ink); font-size: 14px; width: 100px;"
+								style="min-height: 42px; padding: 10px 12px; border: 1px solid var(--mlgp-line); border-radius: 3px; background: var(--mlgp-surface-soft); color: var(--mlgp-ink); font-size: 14px; width: 100px;"
 							>
 							<span style="font-size: 13px; color: var(--mlgp-muted);"><?php esc_html_e( 'itens por execução de lote (1 – 500). Valores menores são mais seguros em servidores com limite de tempo.', 'ml-gallery-migrator-pro' ); ?></span>
 						</div>
@@ -931,7 +978,7 @@ if ( $_it_l < $_it_r ) {
 						<label style="font-weight: 600; font-size: 13px; color: var(--mlgp-ink);"><?php esc_html_e( 'Etapas habilitadas:', 'ml-gallery-migrator-pro' ); ?></label>
 						<div style="display: flex; flex-wrap: wrap; gap: 10px;">
 							<?php foreach ( $stages as $stage_key => $stage_label ) : ?>
-								<label class="mlgmp-radio-label" style="background: var(--mlgp-surface-soft); border: 1px solid var(--mlgp-line); border-radius: 10px; padding: 8px 14px; cursor: pointer;">
+								<label class="mlgmp-radio-label" style="background: var(--mlgp-surface-soft); border: 1px solid var(--mlgp-line); border-radius: 3px; padding: 8px 14px; cursor: pointer;">
 									<input
 										type="checkbox"
 										name="enabled_stages[]"
@@ -970,7 +1017,7 @@ if ( $_it_l < $_it_r ) {
 		<div class="mlgmp-license-banner" role="status">
 			<span class="mlgmp-reliability-pill is-warning"><?php esc_html_e( 'Sem licença', 'ml-gallery-migrator-pro' ); ?></span>
 			<span class="mlgmp-license-banner__text"><?php esc_html_e( 'Iniciar a migração, rodar reparos e salvar a configuração estão travados. As galerias já migradas continuam no ar e nada é apagado.', 'ml-gallery-migrator-pro' ); ?></span>
-			<a class="mlgp-button mlgp-button--accent" href="<?php echo esc_url( License::tab_url() ); ?>"><?php esc_html_e( 'Ativar licença', 'ml-gallery-migrator-pro' ); ?></a>
+			<a class="mlgp-button mlgp-button--accent" href="<?php echo esc_url( MigratorLicense::tab_url() ); ?>"><?php esc_html_e( 'Ativar licença', 'ml-gallery-migrator-pro' ); ?></a>
 		</div>
 		<?php
 	}
@@ -1042,8 +1089,8 @@ if ( $_it_l < $_it_r ) {
 										<button type="submit" class="mlgp-button"><?php esc_html_e( 'Conferir agora', 'ml-gallery-migrator-pro' ); ?></button>
 									</form>
 								<?php endif; ?>
-								<a class="mlgp-button mlgp-button--ghost" href="<?php echo esc_url( License::BUY_URL ); ?>" target="_blank" rel="noopener"><?php esc_html_e( 'Comprar licença', 'ml-gallery-migrator-pro' ); ?></a>
-								<a class="mlgp-button mlgp-button--ghost" href="<?php echo esc_url( License::ACCOUNT_URL ); ?>" target="_blank" rel="noopener"><?php esc_html_e( 'Minha conta', 'ml-gallery-migrator-pro' ); ?></a>
+								<a class="mlgp-button mlgp-button--ghost" href="<?php echo esc_url( MigratorLicense::BUY_URL ); ?>" target="_blank" rel="noopener"><?php esc_html_e( 'Comprar licença', 'ml-gallery-migrator-pro' ); ?></a>
+								<a class="mlgp-button mlgp-button--ghost" href="<?php echo esc_url( MigratorLicense::ACCOUNT_URL ); ?>" target="_blank" rel="noopener"><?php esc_html_e( 'Minha conta', 'ml-gallery-migrator-pro' ); ?></a>
 							</div>
 						<?php endif; ?>
 					</div>
@@ -1064,7 +1111,7 @@ if ( $_it_l < $_it_r ) {
 								</tbody>
 							</table>
 						</div>
-						<p class="mlgmp-reliability-card__desc mlgmp-license__note"><?php esc_html_e( 'A licença é conferida uma vez por dia. Sem internet, o site continua liberado por até 7 dias.', 'ml-gallery-migrator-pro' ); ?></p>
+						<p class="mlgmp-reliability-card__desc mlgmp-license__note"><?php esc_html_e( 'A licença é conferida uma vez por dia. Se o servidor de licenças não responder, o site continua liberado até a data de vencimento.', 'ml-gallery-migrator-pro' ); ?></p>
 					</div>
 				</div>
 			</div>
@@ -1080,17 +1127,17 @@ if ( $_it_l < $_it_r ) {
 		$ops = [
 			'repair_album_links'    => [
 				'label' => __( 'Reparar vínculos', 'ml-gallery-migrator-pro' ),
-				'desc'  => __( 'Valida relações álbum ↔ galeria e corrige mapeamentos quebrados no id_map.', 'ml-gallery-migrator-pro' ),
+				'desc'  => __( 'Valida relações álbum ↔ galeria e corrige mapeamentos quebrados.', 'ml-gallery-migrator-pro' ),
 				'icon'  => '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>',
 			],
 			'repair_missing_images' => [
 				'label' => __( 'Reprocessar imagens', 'ml-gallery-migrator-pro' ),
-				'desc'  => __( 'Verifica arquivos de imagem no destino e recopía os ausentes usando o FileCopier.', 'ml-gallery-migrator-pro' ),
+				'desc'  => __( 'Verifica arquivos de imagem no destino e copia de novo os que faltam.', 'ml-gallery-migrator-pro' ),
 				'icon'  => '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>',
 			],
 			'repair_missing_thumbs' => [
 				'label' => __( 'Reprocessar miniaturas', 'ml-gallery-migrator-pro' ),
-				'desc'  => __( 'Valida o diretório de miniaturas de cada galeria e recopía as ausentes.', 'ml-gallery-migrator-pro' ),
+				'desc'  => __( 'Valida o diretório de miniaturas de cada galeria e copia de novo as que faltam.', 'ml-gallery-migrator-pro' ),
 				'icon'  => '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><rect x="8" y="8" width="8" height="8"/></svg>',
 			],
 			'fix_orphans'           => [
@@ -1123,7 +1170,7 @@ if ( $_it_l < $_it_r ) {
 				<!-- Operation buttons -->
 				<div style="display: grid; gap: 10px; margin-bottom: 24px;">
 					<?php foreach ( $ops as $op_key => $op ) : ?>
-						<div style="display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 16px; border: 1px solid var(--mlgp-line); border-radius: 12px; background: var(--mlgp-surface-soft); flex-wrap: wrap;">
+						<div style="display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 16px; border: 1px solid var(--mlgp-line); border-radius: 3px; background: var(--mlgp-surface-soft); flex-wrap: wrap;">
 							<div style="min-width: 0; flex: 1;">
 								<strong style="display: block; font-size: 13px; color: var(--mlgp-ink); margin-bottom: 3px;"><?php echo esc_html( $op['label'] ); ?></strong>
 								<span style="font-size: 12px; color: var(--mlgp-muted);"><?php echo esc_html( $op['desc'] ); ?></span>
@@ -1143,25 +1190,25 @@ if ( $_it_l < $_it_r ) {
 				</div>
 
 				<!-- Scoped repair panel -->
-				<div style="margin-bottom: 20px; padding: 16px; border: 1px solid var(--mlgp-line); border-radius: 12px; background: var(--mlgp-surface-soft);" id="mlgmp-scope-panel">
+				<div style="margin-bottom: 20px; padding: 16px; border: 1px solid var(--mlgp-line); border-radius: 3px; background: var(--mlgp-surface-soft);" id="mlgmp-scope-panel">
 					<div style="margin-bottom: 12px;">
 						<strong style="font-size: 13px; color: var(--mlgp-ink); display: block; margin-bottom: 4px;"><?php esc_html_e( 'Escopo da operação', 'ml-gallery-migrator-pro' ); ?></strong>
 						<span style="font-size: 12px; color: var(--mlgp-muted);"><?php esc_html_e( 'Define quais galerias serão processadas. Global processa todas.', 'ml-gallery-migrator-pro' ); ?></span>
 					</div>
 					<div style="display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px;" role="group">
-						<label class="mlgmp-radio-label" id="mlgmp-scope-lbl-global" style="font-size: 12px; border: 1px solid var(--mlgp-brand); border-radius: 8px; padding: 6px 12px; cursor: pointer; background: rgba(var(--mlgp-brand-rgb,99,102,241),.08);">
+						<label class="mlgmp-radio-label" id="mlgmp-scope-lbl-global" style="font-size: 12px; border: 1px solid var(--mlgp-brand); border-radius: 3px; padding: 6px 12px; cursor: pointer; background: var(--mlgp-brand-soft);">
 							<input type="radio" name="mlgmp_scope_type" value="global" checked style="display:none;" id="mlgmp-scope-global">
 							<span><?php esc_html_e( 'Global', 'ml-gallery-migrator-pro' ); ?></span>
 						</label>
-						<label class="mlgmp-radio-label" id="mlgmp-scope-lbl-gallery" style="font-size: 12px; border: 1px solid var(--mlgp-line); border-radius: 8px; padding: 6px 12px; cursor: pointer;">
+						<label class="mlgmp-radio-label" id="mlgmp-scope-lbl-gallery" style="font-size: 12px; border: 1px solid var(--mlgp-line); border-radius: 3px; padding: 6px 12px; cursor: pointer;">
 							<input type="radio" name="mlgmp_scope_type" value="gallery" style="display:none;" id="mlgmp-scope-gallery">
 							<span><?php esc_html_e( 'Galeria específica', 'ml-gallery-migrator-pro' ); ?></span>
 						</label>
-						<label class="mlgmp-radio-label" id="mlgmp-scope-lbl-album" style="font-size: 12px; border: 1px solid var(--mlgp-line); border-radius: 8px; padding: 6px 12px; cursor: pointer;">
+						<label class="mlgmp-radio-label" id="mlgmp-scope-lbl-album" style="font-size: 12px; border: 1px solid var(--mlgp-line); border-radius: 3px; padding: 6px 12px; cursor: pointer;">
 							<input type="radio" name="mlgmp_scope_type" value="album" style="display:none;" id="mlgmp-scope-album">
 							<span><?php esc_html_e( 'Álbum específico', 'ml-gallery-migrator-pro' ); ?></span>
 						</label>
-						<label class="mlgmp-radio-label" id="mlgmp-scope-lbl-filtered" style="font-size: 12px; border: 1px solid var(--mlgp-line); border-radius: 8px; padding: 6px 12px; cursor: pointer;">
+						<label class="mlgmp-radio-label" id="mlgmp-scope-lbl-filtered" style="font-size: 12px; border: 1px solid var(--mlgp-line); border-radius: 3px; padding: 6px 12px; cursor: pointer;">
 							<input type="radio" name="mlgmp_scope_type" value="filtered" style="display:none;" id="mlgmp-scope-filtered">
 							<span><?php esc_html_e( 'Filtrado', 'ml-gallery-migrator-pro' ); ?></span>
 						</label>
@@ -1171,15 +1218,15 @@ if ( $_it_l < $_it_r ) {
 					<div id="mlgmp-scope-fields-gallery" style="display:none; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
 						<div>
 							<label style="font-size:12px;color:var(--mlgp-muted);display:block;margin-bottom:3px;"><?php esc_html_e( 'ID destino (mlgp)', 'ml-gallery-migrator-pro' ); ?></label>
-							<input type="number" id="mlgmp-scope-dest-gal" min="1" placeholder="ex: 42" style="min-height:36px;padding:6px 10px;border:1px solid var(--mlgp-line);border-radius:8px;background:var(--mlgp-surface-soft);color:var(--mlgp-ink);font-size:13px;width:120px;">
+							<input type="number" id="mlgmp-scope-dest-gal" min="1" placeholder="ex: 42" style="min-height:36px;padding:6px 10px;border:1px solid var(--mlgp-line);border-radius:3px;background:var(--mlgp-surface-soft);color:var(--mlgp-ink);font-size:13px;width:120px;">
 						</div>
 						<div>
 							<label style="font-size:12px;color:var(--mlgp-muted);display:block;margin-bottom:3px;"><?php esc_html_e( 'ID fonte (NGG)', 'ml-gallery-migrator-pro' ); ?></label>
-							<input type="number" id="mlgmp-scope-src-gal" min="1" placeholder="ex: 7" style="min-height:36px;padding:6px 10px;border:1px solid var(--mlgp-line);border-radius:8px;background:var(--mlgp-surface-soft);color:var(--mlgp-ink);font-size:13px;width:120px;">
+							<input type="number" id="mlgmp-scope-src-gal" min="1" placeholder="ex: 7" style="min-height:36px;padding:6px 10px;border:1px solid var(--mlgp-line);border-radius:3px;background:var(--mlgp-surface-soft);color:var(--mlgp-ink);font-size:13px;width:120px;">
 						</div>
 						<div>
-							<label style="font-size:12px;color:var(--mlgp-muted);display:block;margin-bottom:3px;"><?php esc_html_e( 'Slug', 'ml-gallery-migrator-pro' ); ?></label>
-							<input type="text" id="mlgmp-scope-slug" placeholder="ex: my-gallery" style="min-height:36px;padding:6px 10px;border:1px solid var(--mlgp-line);border-radius:8px;background:var(--mlgp-surface-soft);color:var(--mlgp-ink);font-size:13px;width:180px;">
+							<label style="font-size:12px;color:var(--mlgp-muted);display:block;margin-bottom:3px;"><?php esc_html_e( 'Endereço (slug)', 'ml-gallery-migrator-pro' ); ?></label>
+							<input type="text" id="mlgmp-scope-slug" placeholder="ex.: minha-galeria" style="min-height:36px;padding:6px 10px;border:1px solid var(--mlgp-line);border-radius:3px;background:var(--mlgp-surface-soft);color:var(--mlgp-ink);font-size:13px;width:180px;">
 						</div>
 					</div>
 
@@ -1187,11 +1234,11 @@ if ( $_it_l < $_it_r ) {
 					<div id="mlgmp-scope-fields-album" style="display:none; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
 						<div>
 							<label style="font-size:12px;color:var(--mlgp-muted);display:block;margin-bottom:3px;"><?php esc_html_e( 'ID álbum destino (mlgp)', 'ml-gallery-migrator-pro' ); ?></label>
-							<input type="number" id="mlgmp-scope-dest-alb" min="1" placeholder="ex: 3" style="min-height:36px;padding:6px 10px;border:1px solid var(--mlgp-line);border-radius:8px;background:var(--mlgp-surface-soft);color:var(--mlgp-ink);font-size:13px;width:120px;">
+							<input type="number" id="mlgmp-scope-dest-alb" min="1" placeholder="ex: 3" style="min-height:36px;padding:6px 10px;border:1px solid var(--mlgp-line);border-radius:3px;background:var(--mlgp-surface-soft);color:var(--mlgp-ink);font-size:13px;width:120px;">
 						</div>
 						<div>
 							<label style="font-size:12px;color:var(--mlgp-muted);display:block;margin-bottom:3px;"><?php esc_html_e( 'Slug do álbum', 'ml-gallery-migrator-pro' ); ?></label>
-							<input type="text" id="mlgmp-scope-alb-slug" placeholder="ex: my-album" style="min-height:36px;padding:6px 10px;border:1px solid var(--mlgp-line);border-radius:8px;background:var(--mlgp-surface-soft);color:var(--mlgp-ink);font-size:13px;width:180px;">
+							<input type="text" id="mlgmp-scope-alb-slug" placeholder="ex.: meu-album" style="min-height:36px;padding:6px 10px;border:1px solid var(--mlgp-line);border-radius:3px;background:var(--mlgp-surface-soft);color:var(--mlgp-ink);font-size:13px;width:180px;">
 						</div>
 					</div>
 
@@ -1220,7 +1267,7 @@ if ( $_it_l < $_it_r ) {
 							<span style="font-size: 12px; color: var(--mlgp-muted);"><?php esc_html_e( 'Detecta galerias onde o destino tem menos imagens que a fonte NGG.', 'ml-gallery-migrator-pro' ); ?></span>
 						</div>
 						<div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
-							<select id="mlgmp-audit-filter" style="min-height: 36px; padding: 6px 10px; border: 1px solid var(--mlgp-line); border-radius: 8px; background: var(--mlgp-surface-soft); color: var(--mlgp-ink); font-size: 12px;">
+							<select id="mlgmp-audit-filter" style="min-height: 36px; padding: 6px 10px; border: 1px solid var(--mlgp-line); border-radius: 3px; background: var(--mlgp-surface-soft); color: var(--mlgp-ink); font-size: 12px;">
 								<option value="all"><?php esc_html_e( 'Todas com problemas', 'ml-gallery-migrator-pro' ); ?></option>
 								<option value="empty_only"><?php esc_html_e( 'Apenas vazias (0 itens)', 'ml-gallery-migrator-pro' ); ?></option>
 								<option value="incomplete_only"><?php esc_html_e( 'Apenas incompletas', 'ml-gallery-migrator-pro' ); ?></option>
@@ -1250,7 +1297,7 @@ if ( $_it_l < $_it_r ) {
 							</div>
 						</div>
 
-						<div id="mlgmp-recover-progress" style="display:none; margin-bottom:10px; padding: 10px 14px; background: rgba(99,102,241,.06); border: 1px solid rgba(99,102,241,.2); border-radius: 10px; font-size: 12px; color: var(--mlgp-ink);">
+						<div id="mlgmp-recover-progress" style="display:none; margin-bottom:10px; padding: 10px 14px; background: var(--mlgp-surface-soft); border: 1px solid var(--mlgp-line-strong); border-radius: 3px; font-size: 12px; color: var(--mlgp-ink);">
 							<strong id="mlgmp-recover-prog-label"><?php esc_html_e( 'Recuperando...', 'ml-gallery-migrator-pro' ); ?></strong>
 							<div style="margin-top: 5px; display: flex; gap: 16px; flex-wrap: wrap;">
 								<span><?php esc_html_e( 'Galerias:', 'ml-gallery-migrator-pro' ); ?> <strong id="mlgmp-rprog-gals">0</strong></span>
@@ -1271,7 +1318,7 @@ if ( $_it_l < $_it_r ) {
 										<th style="padding:6px 8px; font-weight:600; text-align:right;"><?php esc_html_e( 'Fonte', 'ml-gallery-migrator-pro' ); ?></th>
 										<th style="padding:6px 8px; font-weight:600; text-align:right;"><?php esc_html_e( 'Destino', 'ml-gallery-migrator-pro' ); ?></th>
 										<th style="padding:6px 8px; font-weight:600; text-align:right;"><?php esc_html_e( 'Faltando', 'ml-gallery-migrator-pro' ); ?></th>
-										<th style="padding:6px 8px; font-weight:600;"><?php esc_html_e( 'Status', 'ml-gallery-migrator-pro' ); ?></th>
+										<th style="padding:6px 8px; font-weight:600;"><?php esc_html_e( 'Situação', 'ml-gallery-migrator-pro' ); ?></th>
 									</tr>
 								</thead>
 								<tbody id="mlgmp-audit-tbody"></tbody>
@@ -1300,10 +1347,10 @@ if ( $_it_l < $_it_r ) {
 				<div style="margin-bottom: 16px; padding-bottom: 14px; border-bottom: 1px solid var(--mlgp-line); display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;">
 					<div>
 						<strong style="font-size: 14px; color: var(--mlgp-ink); display: block; margin-bottom: 3px;"><?php esc_html_e( 'Auditoria de Órfãos', 'ml-gallery-migrator-pro' ); ?></strong>
-						<span style="font-size: 12px; color: var(--mlgp-muted);"><?php esc_html_e( 'Detecta galerias recuperáveis via DB, mapeamento ou pasta física NGG.', 'ml-gallery-migrator-pro' ); ?></span>
+						<span style="font-size: 12px; color: var(--mlgp-muted);"><?php esc_html_e( 'Detecta galerias recuperáveis pelo banco, mapeamento ou pasta física NGG.', 'ml-gallery-migrator-pro' ); ?></span>
 					</div>
 					<div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
-						<select id="mlgmp-orphan-filter" style="min-height: 36px; padding: 6px 10px; border: 1px solid var(--mlgp-line); border-radius: 8px; background: var(--mlgp-surface-soft); color: var(--mlgp-ink); font-size: 12px;">
+						<select id="mlgmp-orphan-filter" style="min-height: 36px; padding: 6px 10px; border: 1px solid var(--mlgp-line); border-radius: 3px; background: var(--mlgp-surface-soft); color: var(--mlgp-ink); font-size: 12px;">
 							<option value="all"><?php esc_html_e( 'Todos com problemas', 'ml-gallery-migrator-pro' ); ?></option>
 							<option value="empty_only"><?php esc_html_e( 'Apenas vazias (0 itens)', 'ml-gallery-migrator-pro' ); ?></option>
 							<option value="incomplete_only"><?php esc_html_e( 'Apenas incompletas', 'ml-gallery-migrator-pro' ); ?></option>
@@ -1333,7 +1380,7 @@ if ( $_it_l < $_it_r ) {
 						</div>
 					</div>
 
-					<div id="mlgmp-orphan-progress" style="display:none; margin-bottom:10px; padding: 10px 14px; background: rgba(99,102,241,.06); border: 1px solid rgba(99,102,241,.2); border-radius: 10px; font-size: 12px; color: var(--mlgp-ink);">
+					<div id="mlgmp-orphan-progress" style="display:none; margin-bottom:10px; padding: 10px 14px; background: var(--mlgp-surface-soft); border: 1px solid var(--mlgp-line-strong); border-radius: 3px; font-size: 12px; color: var(--mlgp-ink);">
 						<strong id="mlgmp-orphan-prog-label"><?php esc_html_e( 'Recuperando...', 'ml-gallery-migrator-pro' ); ?></strong>
 						<div style="margin-top: 5px; display: flex; gap: 16px; flex-wrap: wrap;">
 							<span><?php esc_html_e( 'Galerias:', 'ml-gallery-migrator-pro' ); ?> <strong id="mlgmp-oprog-gals">0</strong></span>
@@ -1354,7 +1401,7 @@ if ( $_it_l < $_it_r ) {
 									<th style="padding:6px 8px; font-weight:600; text-align:right;"><?php esc_html_e( 'Fonte', 'ml-gallery-migrator-pro' ); ?></th>
 									<th style="padding:6px 8px; font-weight:600; text-align:right;"><?php esc_html_e( 'Destino', 'ml-gallery-migrator-pro' ); ?></th>
 									<th style="padding:6px 8px; font-weight:600; text-align:right;"><?php esc_html_e( 'Faltando', 'ml-gallery-migrator-pro' ); ?></th>
-									<th style="padding:6px 8px; font-weight:600;"><?php esc_html_e( 'Status', 'ml-gallery-migrator-pro' ); ?></th>
+									<th style="padding:6px 8px; font-weight:600;"><?php esc_html_e( 'Situação', 'ml-gallery-migrator-pro' ); ?></th>
 									<th style="padding:6px 8px; font-weight:600;"><?php esc_html_e( 'Evidência', 'ml-gallery-migrator-pro' ); ?></th>
 								</tr>
 							</thead>
@@ -1380,7 +1427,7 @@ if ( $_it_l < $_it_r ) {
 				<div class="mlgmp-log-wrap" id="mlgmp-repair-log-list" style="flex: 1; min-height: 200px;">
 					<div class="mlgmp-log" id="mlgmp-repair-log">
 						<div class="mlgmp-log__entry">
-							<span class="mlgmp-log__msg" style="color: #64748b; font-style: italic;"><?php esc_html_e( 'Nenhuma operação de reparo executada ainda.', 'ml-gallery-migrator-pro' ); ?></span>
+							<span class="mlgmp-log__msg" style="color: var(--mlgp-muted); font-style: italic;"><?php esc_html_e( 'Nenhuma operação de reparo executada ainda.', 'ml-gallery-migrator-pro' ); ?></span>
 						</div>
 					</div>
 				</div>
@@ -1408,8 +1455,8 @@ if ( $_it_l < $_it_r ) {
 				'cleanup_nonce'   => 'mlgmp_photo_gallery_cleanup',
 				'cleanup_nonce_value' => wp_create_nonce( 'mlgmp_photo_gallery_cleanup' ),
 				'cleanup_button'  => __( 'Limpar vestígios do Photo Gallery', 'ml-gallery-migrator-pro' ),
-				'cleanup_desc'    => __( 'Use somente depois de validar a migração e remover o Photo Gallery. A limpeza apaga tabelas bwg_*, options/transients, cron, usermeta residual e pastas conhecidas do plugin.', 'ml-gallery-migrator-pro' ),
-				'cleanup_confirm' => __( 'Esta limpeza vai apagar definitivamente todos os vestígios do Photo Gallery neste site. Continuar?', 'ml-gallery-migrator-pro' ),
+				'cleanup_desc'    => __( 'Use somente depois de validar a migração e remover o Photo Gallery. A limpeza apaga tabelas bwg_*, opções e temporários, tarefas agendadas, dados de usuário e pastas conhecidas do plugin.', 'ml-gallery-migrator-pro' ),
+				'cleanup_dirs'    => __( 'Remover também as pastas de fotos do Photo Gallery (uploads/photo-gallery, uploads/bwg_uploads, uploads/bwg)', 'ml-gallery-migrator-pro' ),
 			];
 		}
 		return [
@@ -1419,8 +1466,8 @@ if ( $_it_l < $_it_r ) {
 			'cleanup_nonce'   => 'mlgmp_ngg_cleanup',
 			'cleanup_nonce_value' => wp_create_nonce( 'mlgmp_ngg_cleanup' ),
 			'cleanup_button'  => __( 'Limpar vestígios do NGG', 'ml-gallery-migrator-pro' ),
-			'cleanup_desc'    => __( 'Use somente depois de validar a migração e remover o NGG. A limpeza apaga tabelas, options/transients, cron, usermeta residual e as pastas wp-content/gallery e wp-content/cache/ngg.', 'ml-gallery-migrator-pro' ),
-			'cleanup_confirm' => __( 'Esta limpeza vai apagar definitivamente todos os vestígios do NextGEN neste site. Continuar?', 'ml-gallery-migrator-pro' ),
+			'cleanup_desc'    => __( 'Use somente depois de validar a migração e remover o NGG. A limpeza apaga tabelas, opções e temporários, tarefas agendadas, dados de usuário e as pastas wp-content/gallery e wp-content/cache/ngg.', 'ml-gallery-migrator-pro' ),
+			'cleanup_dirs'    => __( 'Remover também as pastas NGG (wp-content/gallery, cache/ngg)', 'ml-gallery-migrator-pro' ),
 		];
 	}
 
@@ -1432,7 +1479,7 @@ if ( $_it_l < $_it_r ) {
 				'SELECT TABLE_NAME FROM information_schema.TABLES
 				 WHERE TABLE_SCHEMA = %s AND TABLE_NAME = %s LIMIT 1',
 				DB_NAME,
-				$wpdb->prefix . 'mlgp_galleries'
+				GalleryPro::table( 'galleries' )
 			)
 		);
 		return (bool) $exists;
