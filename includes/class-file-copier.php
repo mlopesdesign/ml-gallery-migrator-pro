@@ -48,7 +48,7 @@ final class FileCopier {
 	 *   copied: bool, thumb_copied: bool
 	 * }
 	 */
-	public function copy_image( array $picture, string $gallery_slug, string $source = 'ngg' ): array {
+	public function copy_image( array $picture, string $gallery_slug, string $source = 'ngg', bool $own_name = false ): array {
 		$result = [
 			'file_path'   => '',
 			'file_url'    => '',
@@ -56,6 +56,7 @@ final class FileCopier {
 			'thumb_url'   => '',
 			'copied'      => false,
 			'thumb_copied'=> false,
+			'file_name'   => '', // Só quando a foto precisou de outro nome no destino.
 		];
 
 		$gallery_dest = $this->ensure_gallery_dir( $gallery_slug );
@@ -70,6 +71,15 @@ final class FileCopier {
 			$src_thumb = NGGReader::resolve_thumb_abspath( $picture );
 		}
 
+		// Outra foto já usa este nome na galeria: esta ganha "-2", "-3"... em vez de ficar para trás.
+		if ( $own_name && is_file( $src_image ) ) {
+			$free = $this->free_name( $gallery_dest, $filename, $src_image );
+			if ( $free !== $filename ) {
+				$filename            = $free;
+				$result['file_name'] = $free;
+			}
+		}
+
 		$dest_image    = $gallery_dest . DIRECTORY_SEPARATOR . $filename;
 		$dest_thumb    = $thumbs_dest  . DIRECTORY_SEPARATOR . 'thumbs_' . $filename;
 
@@ -81,8 +91,8 @@ final class FileCopier {
 
 		// ── Copy main image ───────────────────────────────────────────────
 		if ( file_exists( $src_image ) ) {
-			if ( ! file_exists( $dest_image ) ) {
-				$result['copied'] = @copy( $src_image, $dest_image );
+			if ( ! file_exists( $dest_image ) || self::is_cut( $src_image, $dest_image ) ) {
+				$result['copied'] = self::safe_copy( $src_image, $dest_image );
 			} else {
 				$result['copied'] = true; // Already present → idempotent.
 			}
@@ -98,6 +108,48 @@ final class FileCopier {
 		}
 
 		return $result;
+	}
+
+	/** Copia para um nome provisório e só troca no fim: queda no meio não deixa foto cortada. */
+	private static function safe_copy( string $from, string $to ): bool {
+		$tmp = $to . '.mlgmp-tmp';
+		if ( ! @copy( $from, $tmp ) || filesize( $tmp ) !== filesize( $from ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+			@unlink( $tmp ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+			return false;
+		}
+		return rename( $tmp, $to );
+	}
+
+	/**
+	 * O destino é o começo do original (cópia interrompida)? Foto otimizada depois da migração
+	 * também é menor, mas o conteúdo é outro e ela não é tocada.
+	 */
+	public static function is_cut( string $original, string $copy ): bool {
+		clearstatcache( true, $copy );
+		$size = (int) filesize( $copy );
+		if ( $size >= (int) filesize( $original ) ) {
+			return false;
+		}
+		if ( 0 === $size ) {
+			return true;
+		}
+		$at = max( 0, $size - 4096 );
+		return file_get_contents( $original, false, null, $at, $size - $at ) === file_get_contents( $copy, false, null, $at );
+	}
+
+	private function free_name( string $dir, string $filename, string $original ): string {
+		$name = pathinfo( $filename, PATHINFO_FILENAME );
+		$ext  = pathinfo( $filename, PATHINFO_EXTENSION );
+		$try  = $filename;
+		for ( $i = 2; $i < 1000; $i++ ) {
+			$path = $dir . DIRECTORY_SEPARATOR . $try;
+			if ( ! file_exists( $path ) || self::is_cut( $original, $path )
+				|| ( filesize( $path ) === filesize( $original ) && md5_file( $path ) === md5_file( $original ) ) ) {
+				return $try;
+			}
+			$try = $name . '-' . $i . ( '' !== $ext ? '.' . $ext : '' );
+		}
+		return $filename;
 	}
 
 	/**

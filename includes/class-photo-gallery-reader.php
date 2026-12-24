@@ -86,6 +86,19 @@ final class PhotoGalleryReader {
 		];
 	}
 
+	/** Quantidade e última foto registradas ("total:último id"). Vazio = sem fotos. */
+	public static function fingerprint(): string {
+		global $wpdb;
+		$t = $wpdb->prefix . 'bwg_image';
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL
+		if ( ! $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $t ) ) ) ) {
+			return '';
+		}
+		$row = $wpdb->get_row( "SELECT COUNT(*) AS total, MAX(id) AS ultimo FROM {$t}" );
+		// phpcs:enable
+		return $row && $row->total > 0 ? $row->total . ':' . $row->ultimo : '';
+	}
+
 	private static function count_shortcodes_in_content(): int {
 		global $wpdb;
 		$count = (int) $wpdb->get_var(
@@ -299,7 +312,18 @@ final class PhotoGalleryReader {
 		if ( '' === $raw ) {
 			return '';
 		}
-		if ( path_is_absolute( $raw ) ) {
+		// O Photo Gallery grava "/foto.jpg" (às vezes com "?bwg=..."), contado a partir de
+		// uploads/photo-gallery. Com a barra na frente parecia caminho do servidor e a foto
+		// era dada como perdida.
+		$clean   = (string) strtok( $raw, '?' );
+		$uploads = wp_get_upload_dir();
+		foreach ( array_unique( [ $clean, rawurldecode( $clean ) ] ) as $try ) {
+			$own = $uploads['basedir'] . '/photo-gallery/' . ltrim( $try, '/' );
+			if ( is_file( $own ) ) {
+				return $own;
+			}
+		}
+		if ( path_is_absolute( $raw ) && is_file( $raw ) ) {
 			return $raw;
 		}
 		$path = wp_parse_url( $raw, PHP_URL_PATH );
@@ -324,5 +348,30 @@ final class PhotoGalleryReader {
 			return trailingslashit( $basedir ) . ltrim( $raw, '/' );
 		}
 		return trailingslashit( ABSPATH ) . ltrim( $raw, '/' );
+	}
+
+	/** @return array<int,array<string,mixed>> Conteúdos com o shortcode do Photo Gallery. */
+	public static function get_posts_with_shortcodes_batch( int $after_id, int $batch_size ): array {
+		global $wpdb;
+		$like = '%[Best_Wordpress_Gallery%';
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT p.ID, p.post_title, p.post_content, p.post_type, p.post_status
+				 FROM {$wpdb->posts} p
+				 WHERE p.ID > %d
+				   AND p.post_status NOT IN ('trash','auto-draft')
+				   AND ( p.post_content LIKE %s
+				       OR EXISTS ( SELECT 1 FROM {$wpdb->postmeta} pm WHERE pm.post_id = p.ID AND pm.meta_value LIKE %s ) )
+				 ORDER BY p.ID ASC
+				 LIMIT %d",
+				$after_id,
+				$like,
+				$like,
+				$batch_size
+			),
+			ARRAY_A
+		);
+		return $rows ?: [];
 	}
 }

@@ -180,17 +180,17 @@ final class Config {
 	public function ajax_save_settings(): void {
 		// Auth.
 		if ( ! current_user_can( 'manage_options' ) ) {
-			wp_send_json_error( [ 'message' => 'Forbidden' ], 403 );
+			wp_send_json_error( [ 'message' => __( 'Permissão negada.', 'ml-gallery-migrator-pro' ) ], 403 );
 		}
 
 		// Nonce.
 		$nonce = isset( $_POST['nonce'] ) ? sanitize_text_field( wp_unslash( $_POST['nonce'] ) ) : '';
 		if ( ! wp_verify_nonce( $nonce, 'mlgmp_ajax' ) ) {
-			wp_send_json_error( [ 'message' => 'Invalid nonce' ], 403 );
+			wp_send_json_error( [ 'message' => __( 'A página ficou aberta tempo demais. Recarregue e tente de novo.', 'ml-gallery-migrator-pro' ) ], 403 );
 		}
 
 		// Licença: sem teste/licença, a configuração fica só para leitura.
-		License::guard_write( true );
+		MigratorLicense::guard_write( true );
 
 		// Extract settings from POST.
 		$settings = [];
@@ -236,13 +236,13 @@ final class Config {
 	public function ajax_load_settings(): void {
 		// Auth.
 		if ( ! current_user_can( 'manage_options' ) ) {
-			wp_send_json_error( [ 'message' => 'Forbidden' ], 403 );
+			wp_send_json_error( [ 'message' => __( 'Permissão negada.', 'ml-gallery-migrator-pro' ) ], 403 );
 		}
 
 		// Nonce.
 		$nonce = isset( $_REQUEST['nonce'] ) ? sanitize_text_field( wp_unslash( $_REQUEST['nonce'] ) ) : '';
 		if ( ! wp_verify_nonce( $nonce, 'mlgmp_ajax' ) ) {
-			wp_send_json_error( [ 'message' => 'Invalid nonce' ], 403 );
+			wp_send_json_error( [ 'message' => __( 'A página ficou aberta tempo demais. Recarregue e tente de novo.', 'ml-gallery-migrator-pro' ) ], 403 );
 		}
 
 		wp_send_json_success( [ 'settings' => self::get_all() ] );

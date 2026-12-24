@@ -23,9 +23,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-final class Ajax {
+final class MigratorAjax {
 
-	private static ?Ajax $instance = null;
+	private static ?MigratorAjax $instance = null;
 
 	public static function instance(): self {
 		if ( null === self::$instance ) {
@@ -65,22 +65,28 @@ final class Ajax {
 	public function dispatch(): void {
 		// Auth.
 		if ( ! current_user_can( 'manage_options' ) ) {
-			wp_send_json_error( [ 'message' => 'Forbidden' ], 403 );
+			wp_send_json_error( [ 'message' => __( 'Permissão negada.', 'ml-gallery-migrator-pro' ) ], 403 );
 		}
 
 		// Nonce.
 		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
 		$nonce = isset( $_REQUEST['nonce'] ) ? wp_unslash( $_REQUEST['nonce'] ) : '';
 		if ( ! wp_verify_nonce( $nonce, 'mlgmp_ajax' ) ) {
-			wp_send_json_error( [ 'message' => 'Invalid nonce' ], 403 );
+			wp_send_json_error( [ 'message' => __( 'A página ficou aberta tempo demais. Recarregue e tente de novo.', 'ml-gallery-migrator-pro' ) ], 403 );
 		}
 
 		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
 		$action = sanitize_key( isset( $_REQUEST['action'] ) ? wp_unslash( $_REQUEST['action'] ) : '' );
 
+		// Uma vez só para migração e limpeza: a prova antiga não volta por cima de uma migração nova.
+		if ( in_array( $action, [ 'mlgmp_start', 'mlgmp_batch', 'mlgmp_cancel', 'mlgmp_reset' ], true )
+			&& ! CleanupGuard::acquire( 15 ) && in_array( $action, [ 'mlgmp_start', 'mlgmp_batch' ], true ) ) {
+			wp_send_json_error( [ 'message' => __( 'Outra etapa da migração ou da limpeza está em andamento. Espere terminar.', 'ml-gallery-migrator-pro' ) ], 409 );
+		}
+
 		// Licença: sem teste/licença, iniciar e continuar a migração ficam travados.
 		// Análise, pausar, cancelar, zerar e acompanhar continuam liberados.
-		if ( in_array( $action, [ 'mlgmp_start', 'mlgmp_batch', 'mlgmp_resume' ], true ) && License::is_locked() ) {
+		if ( in_array( $action, [ 'mlgmp_start', 'mlgmp_batch', 'mlgmp_resume' ], true ) && MigratorLicense::is_locked() ) {
 			$state = State::get();
 			if ( 'mlgmp_batch' === $action && State::STATUS_RUNNING === $state['status'] ) {
 				// Migração em andamento quando a licença venceu: pausa (pode retomar depois de ativar).
@@ -91,7 +97,7 @@ final class Ajax {
 			}
 			wp_send_json_error(
 				[
-					'message' => License::locked_message(),
+					'message' => MigratorLicense::locked_message(),
 					'locked'  => true,
 					'state'   => $state,
 				],
@@ -128,7 +134,7 @@ final class Ajax {
 				$this->handle_poll();
 				break;
 			default:
-				wp_send_json_error( [ 'message' => 'Unknown action' ], 400 );
+				wp_send_json_error( [ 'message' => __( 'Ação desconhecida.', 'ml-gallery-migrator-pro' ) ], 400 );
 		}
 	}
 
@@ -214,9 +220,30 @@ final class Ajax {
 			wp_send_json_error( [ 'message' => __( 'Migração já em curso ou pausada. Use Retomar.', 'ml-gallery-migrator-pro' ) ], 400 );
 		}
 
+		// Contrato com o ML Gallery Pro: estrutura diferente, a migração nem começa.
+		$contract = GalleryPro::message();
+		if ( '' !== $contract ) {
+			wp_send_json_error( [ 'message' => $contract ], 409 );
+		}
+
+		// Origem trocada: sessão nova. Na mesma sessão, a foto 5 do Photo Gallery seria
+		// confundida com a foto 5 do NextGEN e ficaria para trás.
+		$source   = 'photo_gallery' === ( $params['source'] ?? $state['source'] ) ? 'photo_gallery' : 'ngg';
+		$previous = State::session_sources()[ $state['session_id'] ] ?? $this->guess_session_source( $state );
+
 		// Se nao houver sessao ativa, gera uma.
-		if ( empty( $state['session_id'] ) ) {
+		if ( empty( $state['session_id'] ) || $previous !== $source ) {
+			if ( ! empty( $state['session_id'] ) ) {
+				State::remember_session( $state['session_id'], $previous );
+				delete_option( 'mlgmp_pending_gallery_covers' );
+				delete_option( 'mlgmp_pending_album_covers' );
+			}
 			$state = State::reset();
+			// Volta para a última sessão desta origem, se houver: nada é duplicado no destino.
+			$mine = array_keys( State::session_sources(), $source, true );
+			if ( $mine ) {
+				$state['session_id'] = (string) end( $mine );
+			}
 		} else {
 			// Reinicia cursores para permitir re-passagem (ex: overwrite ou novas imagens).
 			// Mas mantemos os numeros de processados/erros/etc do historico.
@@ -228,7 +255,10 @@ final class Ajax {
 
 		$state['status'] = State::STATUS_RUNNING;
 		State::set_params( $state, $params );
+		$state['source'] = $source;
 		State::save( $state );
+		State::remember_session( $state['session_id'], $source );
+		CleanupGuard::forget( $source ); // Começou de novo: a limpeza volta a ficar travada.
 
 		$log = new Logger( $state['session_id'], 'init' );
 		$log->info( sprintf(
@@ -242,6 +272,34 @@ final class Ajax {
 		wp_send_json_success( [ 'state' => $state ] );
 	}
 
+	/** Sessão anterior à 1.2.0: a origem sai do registro da própria migração. */
+	private function guess_session_source( array $state ): string {
+		global $wpdb;
+		if ( empty( $state['session_id'] ) ) {
+			return (string) $state['source'];
+		}
+		$map = MigratorInstaller::tables()['id_map'];
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL
+		$pids = array_map( 'intval', (array) $wpdb->get_col( $wpdb->prepare( "SELECT source_id FROM {$map} WHERE session_id = %s AND entity_type = 'image' AND status = 'done' ORDER BY id DESC LIMIT 20", $state['session_id'] ) ) );
+		if ( ! $pids ) {
+			return (string) $state['source'];
+		}
+		$in    = implode( ',', $pids );
+		$names = (array) $wpdb->get_results( "SELECT m.source_id, i.file_name FROM {$map} m INNER JOIN " . GalleryPro::table( 'gallery_items' ) . " i ON i.id = m.dest_id WHERE m.entity_type = 'image' AND m.source_id IN ({$in})", ARRAY_A );
+		// phpcs:enable
+		$score = [ 'ngg' => 0, 'photo_gallery' => 0 ];
+		foreach ( $names as $row ) {
+			$ngg = NGGReader::fingerprint() ? NGGReader::get_picture_by_pid( (int) $row['source_id'] ) : null;
+			$bwg = PhotoGalleryReader::fingerprint() ? PhotoGalleryReader::get_picture_by_pid( (int) $row['source_id'] ) : null;
+			$score['ngg']           += $ngg && $ngg['filename'] === $row['file_name'] ? 1 : 0;
+			$score['photo_gallery'] += $bwg && $bwg['filename'] === $row['file_name'] ? 1 : 0;
+		}
+		if ( $score['ngg'] === $score['photo_gallery'] ) {
+			return (string) $state['source'];
+		}
+		return $score['ngg'] > $score['photo_gallery'] ? 'ngg' : 'photo_gallery';
+	}
+
 	/**
 	 * Chamado pelo JS apos 1 lote em modo single.
 	 * Seta status = READY (preserva cursores/contadores).
@@ -249,7 +307,7 @@ final class Ajax {
 	private function handle_ready(): void {
 		$state = State::get();
 		if ( ! in_array( $state['status'], [ State::STATUS_RUNNING, State::STATUS_PAUSED ], true ) ) {
-			wp_send_json_error( [ 'message' => 'Not running/paused' ], 400 );
+			wp_send_json_error( [ 'message' => __( 'A migração não está em execução nem pausada.', 'ml-gallery-migrator-pro' ) ], 400 );
 		}
 		$state['status'] = State::STATUS_READY;
 		State::save( $state );
@@ -266,6 +324,14 @@ final class Ajax {
 				'message' => sprintf( __( 'Não está em execução (status=%s)', 'ml-gallery-migrator-pro' ), $state['status'] ),
 				'state'   => $state,
 			], 400 );
+		}
+
+		$contract = GalleryPro::message();
+		if ( '' !== $contract ) {
+			$state['status'] = State::STATUS_PAUSED;
+			State::save( $state );
+			( new Logger( $state['session_id'], $state['current_stage'] ) )->error( $contract );
+			wp_send_json_error( [ 'message' => $contract, 'locked' => true, 'state' => $state ], 409 );
 		}
 
 		// Enforce timeout safety.
@@ -289,7 +355,7 @@ final class Ajax {
 		$state = State::get();
 
 		if ( $state['status'] !== State::STATUS_RUNNING ) {
-			wp_send_json_error( [ 'message' => 'Not running' ], 400 );
+			wp_send_json_error( [ 'message' => __( 'A migração não está em execução.', 'ml-gallery-migrator-pro' ) ], 400 );
 		}
 
 		$state['status'] = State::STATUS_PAUSED;
@@ -305,7 +371,7 @@ final class Ajax {
 		$state = State::get();
 
 		if ( $state['status'] !== State::STATUS_PAUSED ) {
-			wp_send_json_error( [ 'message' => 'Not paused' ], 400 );
+			wp_send_json_error( [ 'message' => __( 'A migração não está pausada.', 'ml-gallery-migrator-pro' ) ], 400 );
 		}
 
 		// Configuration comes ONLY from saved settings (mlgmp_settings).
@@ -357,8 +423,12 @@ final class Ajax {
 
 	private function handle_cancel(): void {
 		$state = State::get();
+		$was_done        = State::STATUS_DONE === $state['status'];
 		$state['status'] = State::STATUS_CANCELLED;
 		State::save( $state );
+		if ( ! $was_done ) {
+			CleanupGuard::forget( (string) $state['source'] );
+		}
 
 		$log = new Logger( $state['session_id'], $state['current_stage'] );
 		$log->warning( __( 'Migração cancelada pelo usuário.', 'ml-gallery-migrator-pro' ) );
@@ -368,6 +438,7 @@ final class Ajax {
 
 	private function handle_reset(): void {
 		$old_session = State::get()['session_id'];
+		CleanupGuard::forget( (string) State::get()['source'] );
 		if ( $old_session ) {
 			Logger::clear( $old_session );
 		}

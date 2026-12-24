@@ -28,7 +28,7 @@
 	let isBatchRunning  = false;
 	let pollTimer       = null;
 	let lastLogId       = 0;
-	let currentStatus   = 'idle';
+	let currentStatus   = ( document.getElementById( 'mlgmp-status-indicator' ) || { dataset: {} } ).dataset.status || 'idle';
 	let currentMode     = 'continuous';
 
 	// ── DOM refs ─────────────────────────────────────────────────────────────
@@ -84,6 +84,11 @@
 	const cleanupAction = $( 'mlgmp-cleanup-action' );
 	const cleanupButton = $( 'mlgmp-cleanup-button' );
 	const cleanupMsg    = $( 'mlgmp-cleanup-message' );
+	const cleanupWord   = $( 'mlgmp-cleanup-word' );
+	const cleanupGuards = cleanupCard ? parseCardData( 'data-guards' ) : {};
+	const cleanupScans  = cleanupCard ? parseCardData( 'data-scans' ) : {};
+	let guardBusy       = '';
+	let guardError      = '';
 
 
 	// ── Init ─────────────────────────────────────────────────────────────────
@@ -102,14 +107,18 @@
 		if ( btnClearLog ) btnClearLog.addEventListener( 'click', onClearLog );
 		if ( btnCopyLog )  btnCopyLog.addEventListener(  'click', onCopyLog );
 
-		// Intercept cleanup form: block admin-post.php; run batched AJAX instead.
+		// A limpeza anda por etapas no servidor, que confere tudo de novo a cada pedido.
 		if ( cleanupForm ) {
 			cleanupForm.addEventListener( 'submit', function ( e ) {
 				e.preventDefault();
-				const confirmMsg = cleanupForm.dataset.confirm || 'Confirmar limpeza definitiva?';
-				if ( ! window.confirm( confirmMsg ) ) return;
-				const chk = document.getElementById( 'mlgmp-cleanup-allow-dirs' );
-				runBatchedCleanup( !! ( chk && chk.checked ) );
+				if ( ! cleanupButton.disabled ) runBatchedCleanup();
+			} );
+			cleanupWord.addEventListener( 'input', syncCleanupButton );
+			$( 'mlgmp-guard-verify' ).addEventListener( 'click', () => runGuardLoop( 'verify' ) );
+			$( 'mlgmp-guard-backup-run' ).addEventListener( 'click', () => runGuardLoop( 'backup' ) );
+			$( 'mlgmp-guard-copy' ).addEventListener( 'click', e => {
+				e.currentTarget.dataset.reportText = proofReport();
+				onCopyReport( e );
 			} );
 		}
 		reportCopyButtons.forEach( btn => btn.addEventListener( 'click', onCopyReport ) );
@@ -220,35 +229,16 @@
 		if ( ! cleanupCard ) return;
 		const source = getSelectedSource();
 		const metaMap = parseCardData( 'data-meta' );
-		const scans = parseCardData( 'data-scans' );
 		const meta = metaMap[ source ] || metaMap.ngg || {};
-		const scan = scans[ source ] || scans.ngg || {};
-		const isRunning = currentStatus === 'running';
-		const isPaused = currentStatus === 'paused';
-		const isBlockedByPlugin = !! scan.plugin_active;
+		const scan = cleanupScans[ source ] || {};
 
 		if ( cleanupTitle ) cleanupTitle.textContent = 'Limpeza final do ' + ( meta.label || 'NextGEN' );
 		if ( cleanupDesc ) cleanupDesc.textContent = meta.cleanup_desc || '';
-		if ( cleanupForm ) cleanupForm.dataset.confirm = meta.cleanup_confirm || '';
 		if ( cleanupAction ) cleanupAction.value = meta.cleanup_action || 'mlgmp_ngg_cleanup';
 		const nonceField = cleanupForm ? cleanupForm.querySelector( 'input[name="mlgmp_cleanup_nonce"]' ) : null;
 		if ( nonceField ) nonceField.value = meta.cleanup_nonce_value || '';
-		if ( cleanupButton ) {
-			cleanupButton.disabled = isRunning || isPaused || isBlockedByPlugin;
-			cleanupButton.lastChild.textContent = ' ' + ( meta.cleanup_button || 'Limpar vestígios do NGG' );
-		}
-		if ( cleanupMsg ) {
-			cleanupMsg.className = 'mlgmp-cleanup-card__hint';
-			if ( isBlockedByPlugin ) {
-				cleanupMsg.className = 'mlgmp-cleanup-card__alert';
-				cleanupMsg.textContent = 'Bloqueado: o ' + ( meta.label || 'plugin de origem' ) + ' ainda está ativo.';
-			} else if ( isRunning || isPaused ) {
-				cleanupMsg.className = 'mlgmp-cleanup-card__alert';
-				cleanupMsg.textContent = 'Bloqueado: finalize ou cancele a migração antes de limpar.';
-			} else {
-				cleanupMsg.textContent = 'Liberado para limpeza definitiva do ' + ( meta.label || 'plugin de origem' ) + '.';
-			}
-		}
+		if ( cleanupButton ) cleanupButton.lastChild.textContent = ' ' + ( meta.cleanup_button || 'Limpar vestígios do NGG' );
+		$( 'mlgmp-cleanup-dirs-label' ).textContent = meta.cleanup_dirs || '';
 		const map = {
 			tables_count: 'mlgmp-cleanup-tables',
 			options_count: 'mlgmp-cleanup-options',
@@ -259,6 +249,114 @@
 		Object.keys( map ).forEach( key => {
 			const el = $( map[ key ] );
 			if ( el ) el.textContent = String( scan[ key ] || 0 );
+		} );
+		renderGuard();
+	}
+
+	function fillBar( id, part, total, show ) {
+		const bar = $( id );
+		bar.hidden = ! show;
+		bar.firstElementChild.style.width = ( total > 0 ? Math.min( 100, Math.round( part / total * 100 ) ) : 0 ) + '%';
+	}
+
+	function renderGuard() {
+		syncButtonStates();
+		const g = cleanupGuards[ getSelectedSource() ];
+		if ( ! g ) return;
+		const moving = [ 'running', 'paused', 'ready' ].includes( currentStatus );
+		const p = g.proof, b = g.backup;
+
+		// 1. Conferência.
+		let text = 'Compara cada foto original com a que está no ML Gallery Pro: existe, abre e é idêntica.';
+		if ( guardBusy === 'verify' )      text = 'Conferindo: ' + fmt( p.checked ) + ' de ' + fmt( p.total ) + ' fotos…';
+		else if ( p.status === 'ok' )      text = fmt( p.ok ) + ' de ' + fmt( p.total ) + ' fotos copiadas e conferidas em ' + p.when + '.';
+		else if ( p.status === 'fail' )    text = fmt( p.ok ) + ' de ' + fmt( p.total ) + ' fotos certas em ' + p.when + '. ' + ( p.total === p.ok ? 'As fotos de origem mudaram durante a conferência.' : 'Faltam ' + fmt( p.total - p.ok ) + '.' );
+		else if ( p.status === 'expired' ) text = 'A última conferência (' + p.when + ') não vale mais: passou de 24 horas ou entrou foto nova. Confira de novo.';
+		else if ( p.status === 'running' ) text = 'A conferência parou em ' + fmt( p.checked ) + ' de ' + fmt( p.total ) + ' fotos. Confira de novo.';
+		$( 'mlgmp-guard-proof' ).textContent = text;
+		fillBar( 'mlgmp-guard-proof-bar', p.checked, p.total, guardBusy === 'verify' );
+		const list = $( 'mlgmp-guard-failures' );
+		list.hidden = guardBusy === 'verify' || p.status !== 'fail' || ! p.failures.length;
+		list.innerHTML = p.failures.map( f => '<li><strong>' + esc( f.file ) + '</strong> ' + ( f.folder ? '(' + esc( f.folder ) + ') ' : '' ) + esc( f.reason ) + '</li>' ).join( '' )
+			+ ( p.total - p.ok > p.failures.length ? '<li>e mais ' + fmt( p.total - p.ok - p.failures.length ) + '.</li>' : '' );
+		$( 'mlgmp-guard-copy' ).hidden = ! [ 'ok', 'fail' ].includes( p.status ) || !! guardBusy;
+		$( 'mlgmp-guard-verify' ).disabled = moving || !! guardBusy;
+		$( 'mlgmp-step-proof' ).classList.toggle( 'is-done', p.status === 'ok' );
+
+		// 2. Cópia.
+		text = 'Guarda a pasta original inteira em arquivos ZIP dentro do site, antes de apagar qualquer coisa.';
+		if ( guardBusy === 'backup' )      text = 'Copiando: ' + fmt( b.done ) + ' de ' + fmt( b.files ) + ' arquivos (' + b.size + ')…';
+		else if ( b.status === 'ok' )      text = fmt( b.files ) + ' arquivos (' + b.size + ') guardados e conferidos em ' + b.folder + '. Baixe e guarde fora do site.';
+		else if ( b.status === 'running' ) text = 'A cópia parou no meio. Crie de novo.';
+		$( 'mlgmp-guard-backup' ).textContent = text;
+		fillBar( 'mlgmp-guard-backup-bar', b.done, b.files, guardBusy === 'backup' );
+		const parts = $( 'mlgmp-guard-parts' );
+		parts.hidden = ! b.parts.length || guardBusy === 'backup';
+		parts.innerHTML = b.parts.map( ( x, i ) => '<li><a href="' + esc( x.url ) + '">Baixar parte ' + ( i + 1 ) + ' de ' + b.parts.length + '</a> (' + esc( x.size ) + ')</li>' ).join( '' );
+		$( 'mlgmp-guard-backup-run' ).disabled = moving || !! guardBusy || p.status !== 'ok';
+		$( 'mlgmp-step-backup' ).classList.toggle( 'is-done', b.status === 'ok' );
+
+		// 3. Limpeza.
+		const free = g.free && ! moving;
+		if ( guardBusy !== 'clean' ) {
+			const reason = guardError || ( moving ? 'A migração ainda não terminou. Vá até o fim antes de limpar.' : g.reason );
+			cleanupMsg.className = free && ! guardError ? 'mlgmp-cleanup-card__hint' : 'mlgmp-cleanup-card__alert';
+			cleanupMsg.textContent = free && ! guardError ? 'Liberada. Digite a palavra para confirmar.' : ( free ? '' : 'Travada. ' ) + reason;
+		}
+		cleanupWord.disabled = ! free || !! guardBusy;
+		if ( ! free ) cleanupWord.value = '';
+		syncCleanupButton();
+	}
+
+	function syncCleanupButton() {
+		cleanupButton.disabled = cleanupWord.disabled || cleanupWord.value.trim() !== cleanupWord.dataset.word;
+	}
+
+	function proofReport() {
+		const source = getSelectedSource();
+		const p = cleanupGuards[ source ].proof;
+		return [ 'ML Gallery Migrator Pro - Relatório de conferência', 'Origem: ' + ( source === 'photo_gallery' ? 'Photo Gallery' : 'NextGEN Gallery' ), 'Data: ' + p.when, fmt( p.ok ) + ' de ' + fmt( p.total ) + ' fotos copiadas e conferidas' ]
+			.concat( p.failures.map( f => '- ' + f.file + ( f.folder ? ' (' + f.folder + ')' : '' ) + ': ' + f.reason ) ).join( '\n' );
+	}
+
+	/** Pedido da limpeza: sempre leva a origem escolhida e guarda a situação que o servidor devolve. */
+	function guardPost( action, source, extra ) {
+		const body = new FormData();
+		body.append( 'action', 'mlgmp_cleanup_' + action );
+		body.append( 'nonce', MLGMP.nonce );
+		body.append( 'source', source );
+		Object.keys( extra || {} ).forEach( k => body.append( k, extra[ k ] ) );
+		return fetch( MLGMP.ajax_url, { method: 'POST', body } ).then( r => r.text() ).then( txt => {
+			let res;
+			try { res = JSON.parse( txt ); } catch ( _ ) { throw new Error( 'O servidor não respondeu direito. Tente de novo.' ); }
+			const data = res.data || {};
+			if ( data.guard ) cleanupGuards[ source ] = data.guard;
+			if ( data.scan ) cleanupScans[ source ] = data.scan;
+			if ( ! res.success ) throw new Error( data.message || 'Erro desconhecido.' );
+			return data;
+		} );
+	}
+
+	function lockSource( locked ) {
+		$qa( 'input[name="mlgmp_source"]' ).concat( analysisTabs, reliabilityTabs ).forEach( el => { el.disabled = locked; } );
+	}
+
+	/** Conferência e cópia: um pedido curto por vez até o servidor dizer que acabou. */
+	function runGuardLoop( kind ) {
+		if ( guardBusy ) return;
+		const source = getSelectedSource();
+		guardBusy  = kind;
+		guardError = '';
+		lockSource( true );
+		renderGuard();
+		const next = restart => guardPost( kind, source, restart ? { restart: '1' } : {} ).then( data => {
+			renderGuard();
+			return data.done ? null : next( false );
+		} );
+		next( true ).catch( err => { guardError = err.message; } ).then( () => {
+			guardBusy = '';
+			lockSource( false );
+			renderGuard();
 		} );
 	}
 
@@ -334,7 +432,7 @@
 
 	function onStart() {
 		const mode      = currentMode;
-		const batchSize = parseInt( $( 'mlgmp-batch-size' ).value, 10 ) || 20;
+		const batchSize = parseInt( ( $( 'mlgmp-batch-size' ) || {} ).value, 10 ) || 20;
 
 		// Read stages.
 		const stages = $qa( 'input[name="mlgmp_stages[]"]:checked' ).map( el => el.value );
@@ -386,7 +484,7 @@
 
 	function onResume() {
 		const mode      = currentMode;
-		const batchSize = parseInt( $( 'mlgmp-batch-size' ).value, 10 ) || 20;
+		const batchSize = parseInt( ( $( 'mlgmp-batch-size' ) || {} ).value, 10 ) || 20;
 
 		// Read stages.
 		const stages = $qa( 'input[name="mlgmp_stages[]"]:checked' ).map( el => el.value );
@@ -459,6 +557,7 @@
 	// ── Batch loop ───────────────────────────────────────────────────────────
 
 	function scheduleBatch() {
+		if ( ! btnStart ) return; // Só a aba Motor de Cópia conduz a migração.
 		if ( isBatchRunning ) return;
 		setTimeout( runBatch, BATCH_DELAY_MS );
 	}
@@ -469,7 +568,7 @@
 
 		isBatchRunning = true;
 
-		const batchSize = parseInt( $( 'mlgmp-batch-size' ).value, 10 ) || 20;
+		const batchSize = parseInt( ( $( 'mlgmp-batch-size' ) || {} ).value, 10 ) || 20;
 
 		ajax( 'mlgmp_batch', {
 			last_log_id: lastLogId,
@@ -547,7 +646,7 @@
 
 				// If someone externally resumed (e.g. WP-CLI), follow along —
 				// but ONLY in continuous mode to avoid breaking single-batch intent.
-				if ( currentStatus === 'running' && currentMode === 'continuous' ) {
+				if ( btnStart && currentStatus === 'running' && currentMode === 'continuous' ) {
 					stopPoll();
 					scheduleBatch();
 				}
@@ -560,7 +659,12 @@
 	function applyState( state ) {
 		if ( ! state ) return;
 
+		const before = currentStatus;
 		currentStatus = state.status;
+		if ( before !== state.status && cleanupCard && ! guardBusy && ! [ 'running', 'paused', 'ready' ].includes( state.status ) ) {
+			// Migração mudou de situação: busca de novo o que está liberado.
+			guardPost( 'scan', getSelectedSource() ).then( syncCleanupCardToSource ).catch( () => {} );
+		}
 		window.mlgmpCurrentTotals = state.totals || {};
 		window.mlgmpCurrentCounters = state.counters || {};
 
@@ -600,7 +704,7 @@
 		const inFlight  = running || paused || ready;
 
 		analysisButtons.forEach( btn => btn.disabled = inFlight );
-		if ( btnStart )  btnStart.disabled  = ! ( idle || ready );
+		if ( btnStart )  btnStart.disabled  = ! ( idle || ready ) || !! guardBusy;
 		if ( btnPause )  btnPause.disabled  = ! running;
 		if ( btnResume ) btnResume.disabled = ! paused;
 		if ( btnCancel ) btnCancel.disabled = ! inFlight;
@@ -679,11 +783,11 @@
 		}
 
 		const items = [
-			{ key: 'galleries',  icon: '🖼️', label: 'Galerias' },
-			{ key: 'albums',     icon: '📁', label: 'Álbuns' },
-			{ key: 'images',     icon: '📷', label: 'Imagens' },
-			{ key: 'thumbs',     icon: '🔲', label: 'Miniaturas' },
-			{ key: 'shortcodes', icon: '🔗', label: 'Shortcodes' },
+			{ key: 'galleries',  icon: icone( 'galleries' ), label: 'Galerias' },
+			{ key: 'albums',     icon: icone( 'albums' ), label: 'Álbuns' },
+			{ key: 'images',     icon: icone( 'images' ), label: 'Imagens' },
+			{ key: 'thumbs',     icon: icone( 'thumbs' ), label: 'Miniaturas' },
+			{ key: 'shortcodes', icon: icone( 'shortcodes' ), label: 'Shortcodes' },
 		];
 
 		grid.innerHTML = items.map( it => `
@@ -731,7 +835,7 @@
 		div.dataset.level = entry.level;
 		div.innerHTML = `
 			<span class="mlgmp-log__time">${ esc( entry.created_at ) }</span>
-			<span class="mlgmp-log__badge mlgmp-badge--${ esc( entry.level ) }">${ esc( entry.level.toUpperCase() ) }</span>
+			<span class="mlgmp-log__badge mlgmp-badge--${ esc( entry.level ) }">${ esc( nivel( entry.level ) ) }</span>
 			<span class="mlgmp-log__stage">[${esc( entry.stage )}]</span>
 			<span class="mlgmp-log__msg">${ esc( entry.message ) }</span>
 		`;
@@ -786,7 +890,7 @@
 
 		if ( success ) {
 			const oldText = btnCopyLog.textContent;
-			btnCopyLog.textContent = '✅ Copiado!';
+			btnCopyLog.textContent = 'Copiado!';
 			btnCopyLog.classList.add( 'mlgmp-btn--success' );
 			setTimeout( () => {
 				btnCopyLog.textContent = oldText;
@@ -797,7 +901,7 @@
 			if ( navigator.clipboard && navigator.clipboard.writeText ) {
 				navigator.clipboard.writeText( text ).then( () => {
 					const oldText = btnCopyLog.textContent;
-					btnCopyLog.textContent = '✅ Copiado!';
+					btnCopyLog.textContent = 'Copiado!';
 					btnCopyLog.classList.add( 'mlgmp-btn--success' );
 					setTimeout( () => {
 						btnCopyLog.textContent = oldText;
@@ -895,6 +999,26 @@
 	}
 
 	// ── Utilities ────────────────────────────────────────────────────────────
+
+	function situacao( status ) {
+		return { empty: 'Vazia', incomplete: 'Incompleta', no_dest: 'Sem destino', ok: 'Completa' }[ status ] || status;
+	}
+
+	function nivel( level ) {
+		return { info: 'INFO', warning: 'AVISO', error: 'ERRO', orphan: 'ÓRFÃO', debug: 'DETALHE' }[ level ] || String( level ).toUpperCase();
+	}
+
+	// Mesmos ícones da primeira carga da página: a cor vem do painel (emoji traz cor própria).
+	function icone( key ) {
+		const d = {
+			galleries: '<rect x="3" y="3" width="18" height="18" rx="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline>',
+			albums: '<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>',
+			images: '<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path><circle cx="12" cy="13" r="4"></circle>',
+			thumbs: '<rect x="3" y="3" width="18" height="18" rx="2"></rect><rect x="8" y="8" width="8" height="8"></rect>',
+			shortcodes: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>',
+		};
+		return '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + d[ key ] + '</svg>';
+	}
 
 	function esc( str ) {
 		return String( str )
@@ -1016,7 +1140,7 @@
 		if ( clearBtn ) {
 			clearBtn.addEventListener( 'click', function () {
 				const logEl = $( 'mlgmp-repair-log' );
-				if ( logEl ) logEl.innerHTML = '<div class="mlgmp-log__entry"><span class="mlgmp-log__msg" style="color:#64748b;font-style:italic;">Log limpo.</span></div>';
+				if ( logEl ) logEl.innerHTML = '<div class="mlgmp-log__entry"><span class="mlgmp-log__msg" style="color:var(--mlgp-muted);font-style:italic;">Log limpo.</span></div>';
 			} );
 		}
 
@@ -1113,15 +1237,15 @@
 				}
 
 				if ( tbody ) tbody.innerHTML = '';
-				var evidenceLabels = { mapping: 'Mapeamento', filesystem: 'Filesystem', slug_relink: 'Slug/Título' };
-				var statusColors   = { empty: '#dc2626', incomplete: '#d97706', no_dest: '#7c3aed', ok: '#16a34a' };
+				var evidenceLabels = { mapping: 'Mapeamento', filesystem: 'Pasta', slug_relink: 'Slug/Título' };
+				var statusColors   = { empty: 'var(--mlgp-danger)', incomplete: 'var(--mlgp-warning)', no_dest: 'var(--mlgp-danger)', ok: 'var(--mlgp-success)' };
 
 				_orphanRows.forEach( function( row, idx ) {
-					const color = statusColors[ row.status ] || '#64748b';
+					const color = statusColors[ row.status ] || 'var(--mlgp-muted)';
 					const evidText = evidenceLabels[ row.evidence ] || row.evidence || '—';
 					const destCell = row.dest_id
 						? ( 'id=' + row.dest_id + ( row.dest_slug ? ' (' + esc( row.dest_slug ) + ')' : '' ) )
-						: '<em style="color:#7c3aed;">sem destino</em>';
+						: '<em style="color:var(--mlgp-danger);">sem destino</em>';
 					const chkAttr = row.dest_id ? '' : ' disabled title="Sem destino — recuperação indisponível"';
 					const tr = document.createElement( 'tr' );
 					tr.style.borderBottom = '1px solid var(--mlgp-line)';
@@ -1133,7 +1257,7 @@
 						'<td style="padding:7px 8px;text-align:right;">' + row.src_count  + '</td>' +
 						'<td style="padding:7px 8px;text-align:right;">' + row.dest_count + '</td>' +
 						'<td style="padding:7px 8px;text-align:right;font-weight:600;color:' + color + ';">' + row.diff + '</td>' +
-						'<td style="padding:7px 8px;"><span style="font-size:11px;font-weight:600;color:' + color + ';">' + esc( row.status ) + '</span></td>' +
+						'<td style="padding:7px 8px;"><span style="font-size:11px;font-weight:600;color:' + color + ';">' + esc( situacao( row.status ) ) + '</span></td>' +
 						'<td style="padding:7px 8px;font-size:11px;color:var(--mlgp-muted);">' + esc( evidText ) + '</td>';
 					if ( tbody ) tbody.appendChild( tr );
 				} );
@@ -1331,7 +1455,7 @@
 				// Render table rows.
 				if ( tbody ) tbody.innerHTML = '';
 				_auditRows.forEach( function( row, idx ) {
-					const statusColor = row.status === 'empty' ? '#dc2626' : row.status === 'incomplete' ? '#d97706' : '#16a34a';
+					const statusColor = row.status === 'empty' ? 'var(--mlgp-danger)' : row.status === 'incomplete' ? 'var(--mlgp-warning)' : 'var(--mlgp-success)';
 					const tr = document.createElement( 'tr' );
 					tr.style.borderBottom = '1px solid var(--mlgp-line)';
 					tr.innerHTML =
@@ -1346,7 +1470,7 @@
 						'<td style="padding:7px 8px; text-align:right;">' + row.src_count + '</td>' +
 						'<td style="padding:7px 8px; text-align:right;">' + row.dest_count + '</td>' +
 						'<td style="padding:7px 8px; text-align:right; font-weight:600; color:' + statusColor + ';">' + row.diff + '</td>' +
-						'<td style="padding:7px 8px;"><span style="font-size:11px; font-weight:600; color:' + statusColor + ';">' + esc( row.status ) + '</span></td>';
+						'<td style="padding:7px 8px;"><span style="font-size:11px; font-weight:600; color:' + statusColor + ';">' + esc( situacao( row.status ) ) + '</span></td>';
 					if ( tbody ) tbody.appendChild( tr );
 				} );
 
@@ -1488,7 +1612,7 @@
 		if ( ! logEl ) return;
 		const entry = document.createElement( 'div' );
 		entry.className = 'mlgmp-log__entry';
-		const color = level === 'error' ? '#dc2626' : level === 'warn' ? '#d97706' : '#16a34a';
+		const color = level === 'error' ? 'var(--mlgp-danger)' : level === 'warn' ? 'var(--mlgp-warning)' : 'var(--mlgp-success)';
 		entry.innerHTML = '<span class="mlgmp-log__msg" style="color:' + color + ';">' + esc( msg ) + '</span>';
 		logEl.prepend( entry );
 	}
@@ -1506,7 +1630,7 @@
 			album:    $( 'mlgmp-scope-fields-album' ),
 			filtered: $( 'mlgmp-scope-fields-filtered' ),
 		};
-		const activeCss  = 'border-color:var(--mlgp-brand);background:rgba(99,102,241,.08);';
+		const activeCss  = 'border-color:var(--mlgp-brand);background:var(--mlgp-brand-soft);';
 		const inactiveCss= 'border-color:var(--mlgp-line);background:transparent;';
 
 		function updateScope( type ) {
@@ -1672,14 +1796,14 @@
 					if ( progressEl ) progressEl.style.display = 'none';
 					const msg = ( resp && resp.data && resp.data.message ) ? resp.data.message : 'Erro desconhecido.';
 					if ( resultEl ) {
-						resultEl.innerHTML = '<div style="padding:12px 14px;border-radius:10px;background:rgba(217,45,32,.08);border:1px solid rgba(217,45,32,.18);color:var(--mlgp-danger);font-size:13px;font-weight:600;">\u2715 ' + esc( msg ) + '</div>';
+						resultEl.innerHTML = '<div style="padding:12px 14px;border-radius:3px;background:var(--mlgp-surface-soft);border:1px solid var(--mlgp-danger);color:var(--mlgp-danger);font-size:13px;font-weight:600;">\u2715 ' + esc( msg ) + '</div>';
 					}
 				}
 			} else {
 				$qa( '.mlgmp-repair-btn' ).forEach( function ( b ) { b.disabled = false; } );
 				if ( progressEl ) progressEl.style.display = 'none';
 				if ( resultEl ) {
-					resultEl.innerHTML = '<div style="padding:12px 14px;border-radius:10px;background:rgba(217,45,32,.08);border:1px solid rgba(217,45,32,.18);color:var(--mlgp-danger);font-size:13px;font-weight:600;">\u2715 Erro HTTP ' + xhr.status + '</div>';
+					resultEl.innerHTML = '<div style="padding:12px 14px;border-radius:3px;background:var(--mlgp-surface-soft);border:1px solid var(--mlgp-danger);color:var(--mlgp-danger);font-size:13px;font-weight:600;">\u2715 Erro HTTP ' + xhr.status + '</div>';
 				}
 			}
 		};
@@ -1687,7 +1811,7 @@
 		xhr.onerror = function () {
 			$qa( '.mlgmp-repair-btn' ).forEach( function ( b ) { b.disabled = false; } );
 			if ( progressEl ) progressEl.style.display = 'none';
-			if ( resultEl ) resultEl.innerHTML = '<div style="padding:12px 14px;border-radius:10px;background:rgba(217,45,32,.08);border:1px solid rgba(217,45,32,.18);color:var(--mlgp-danger);font-size:13px;font-weight:600;">\u2715 Erro de conexão.</div>';
+			if ( resultEl ) resultEl.innerHTML = '<div style="padding:12px 14px;border-radius:3px;background:var(--mlgp-surface-soft);border:1px solid var(--mlgp-danger);color:var(--mlgp-danger);font-size:13px;font-weight:600;">\u2715 Erro de conexão.</div>';
 		};
 
 		xhr.send( params.toString() );
@@ -1698,8 +1822,8 @@
 		if ( ! resultEl ) return;
 
 		const ok   = result.status === 'success';
-		const bg   = ok ? 'rgba(21,153,71,.08)'  : 'rgba(217,45,32,.08)';
-		const bd   = ok ? 'rgba(21,153,71,.18)'  : 'rgba(217,45,32,.18)';
+		const bg   = 'var(--mlgp-surface-soft)';
+		const bd   = ok ? 'var(--mlgp-line-strong)' : 'var(--mlgp-danger)';
 		const col  = ok ? 'var(--mlgp-success)'  : 'var(--mlgp-danger)';
 		const icon = ok ? '\u2713' : '\u2715';
 
@@ -1713,12 +1837,12 @@
 		const statKeys = [
 			['checked',               'Verificados'],
 			['fixed',                 'Corrigidos'],
-			['links_created',         'Links criados'],
-			['links_skipped',         'Links já existentes'],
+			['links_created',         'Vínculos criados'],
+			['links_skipped',         'Vínculos já existentes'],
 			['albums_valid',          'Álbuns já corretos'],
 			['albums_repaired',       'Álbuns reparados'],
 			['missing',               'Ausentes'],
-			['missing_db',                'Ausentes (DB)'],
+			['missing_db',                'Ausentes (banco)'],
 			['missing_files',             'Ausentes (arquivo)'],
 			['recopied',                  'Recopiados'],
 			['galleries_inspected',       'Galerias inspecionadas'],
@@ -1738,11 +1862,11 @@
 			['galleries_recovered',       'Galerias recuperadas'],
 			['images_repaired',           'Imagens reparadas'],
 			['logical_families',          'Famílias lógicas'],
-			['raster_skipped',            'Duplicatas raster ignoradas'],
+			['raster_skipped',            'Duplicatas ignoradas'],
 			['files_recopied',            'Arquivos recopiados'],
 			['mappings_relinked',         'Mapeamentos revinculados'],
 			['galleries_recovered',       'Galerias recuperadas'],
-			['incomplete_galleries',      'Galerias incompletas (íncice)'],
+			['incomplete_galleries',      'Galerias incompletas (índice)'],
 			['remaining_broken',          'Ainda quebradas'],
 			['marked',                'Marcados'],
 			['orphan_images',         'Imagens órfãs'],
@@ -1755,7 +1879,7 @@
 		statKeys.forEach( function ( pair ) {
 			const key = pair[0], label = pair[1];
 			if ( key in result && result[ key ] !== undefined ) {
-				statsHtml += '<span style="display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border:1px solid var(--mlgp-line);border-radius:999px;background:#fff;font-size:12px;color:var(--mlgp-muted);"><strong style="color:var(--mlgp-ink);">' + fmt( safeNum( result[ key ] ) ) + '</strong>' + esc( label ) + '</span>';
+				statsHtml += '<span style="display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border:1px solid var(--mlgp-line);border-radius:3px;background:var(--mlgp-surface-soft);font-size:12px;color:var(--mlgp-muted);"><strong style="color:var(--mlgp-ink);">' + fmt( safeNum( result[ key ] ) ) + '</strong>' + esc( label ) + '</span>';
 			}
 		} );
 
@@ -1768,8 +1892,8 @@
 			const lbl = result.integrity_label  || result.integrity_status || '';
 			const isOk = result.integrity_status === 'ok';
 			const pill = isOk
-				? '<span style="padding:2px 8px;border-radius:999px;background:rgba(21,153,71,.12);color:#0a7a38;font-size:11px;font-weight:700;">' + esc( lbl ) + '</span>'
-				: '<span style="padding:2px 8px;border-radius:999px;background:rgba(217,45,32,.10);color:var(--mlgp-danger);font-size:11px;font-weight:700;">' + esc( lbl ) + '</span>';
+				? '<span style="padding:2px 8px;border-radius:3px;border:1px solid var(--mlgp-line-strong);color:var(--mlgp-success);font-size:11px;font-weight:700;">' + esc( lbl ) + '</span>'
+				: '<span style="padding:2px 8px;border-radius:3px;border:1px solid var(--mlgp-danger);color:var(--mlgp-danger);font-size:11px;font-weight:700;">' + esc( lbl ) + '</span>';
 
 			const row = function( label, val ) {
 				// val is already safe — coerce to string.
@@ -1791,21 +1915,21 @@
 
 			integrityHtml =
 				'<div style="margin-top:14px;display:grid;grid-template-columns:1fr 1fr;gap:10px;">' +
-				'<div style="padding:12px 14px;border:1px solid var(--mlgp-line);border-radius:10px;background:var(--mlgp-surface-soft);">' +
-				'<strong style="font-size:12px;color:var(--mlgp-ink);display:block;margin-bottom:8px;">Source Snapshot</strong>' +
+				'<div style="padding:12px 14px;border:1px solid var(--mlgp-line);border-radius:3px;background:var(--mlgp-surface-soft);">' +
+				'<strong style="font-size:12px;color:var(--mlgp-ink);display:block;margin-bottom:8px;">Retrato da origem</strong>' +
 				row( 'Galerias mapeadas', safeNum( galSrc.total  ) ) +
-				row( 'Galerias OK',       safeNum( galSrc.done   ) ) +
+				row( 'Galerias certas',       safeNum( galSrc.done   ) ) +
 				row( '\u00c1lbuns mapeados',    safeNum( albSrc.total  ) ) +
 				row( 'Imagens mapeadas',   safeNum( imgSrc.total  ) ) +
-				row( 'Imagens OK',         safeNum( imgSrc.done   ) ) +
+				row( 'Imagens certas',         safeNum( imgSrc.done   ) ) +
 				row( 'Imagens com erro',   safeNum( imgSrc.broken ) ) +
 				'</div>' +
-				'<div style="padding:12px 14px;border:1px solid var(--mlgp-line);border-radius:10px;background:var(--mlgp-surface-soft);">' +
-				'<strong style="font-size:12px;color:var(--mlgp-ink);display:block;margin-bottom:8px;">Destination Snapshot</strong>' +
+				'<div style="padding:12px 14px;border:1px solid var(--mlgp-line);border-radius:3px;background:var(--mlgp-surface-soft);">' +
+				'<strong style="font-size:12px;color:var(--mlgp-ink);display:block;margin-bottom:8px;">Retrato do destino</strong>' +
 				row( 'Galerias destino',   safeNum( ds.galleries     ) ) +
 				row( '\u00c1lbuns destino',     safeNum( ds.albums        ) ) +
 				row( 'Itens destino',      safeNum( ds.items         ) ) +
-				row( 'Links de \u00e1lbum',    safeNum( ds.album_links   ) ) +
+				row( 'Vínculos de \u00e1lbum',    safeNum( ds.album_links   ) ) +
 				row( 'Arquivos ausentes',  safeNum( ds.missing_files ) ) +
 				'<strong style="font-size:12px;color:var(--mlgp-ink);display:block;margin-top:10px;margin-bottom:8px;">Reconcilia\u00e7\u00e3o</strong>' +
 				row( 'Cobertura imagens',  imgCov.toFixed(1) + '%' ) +
@@ -1822,11 +1946,11 @@
 			const missingDB    = safeNum( audit.mapped_images_missing_db_record );
 			const missingF     = safeNum( audit.mapped_images_missing_files );
 			if ( emptyGals > 0 || missingLinks > 0 || missingDB > 0 || missingF > 0 ) {
-				integrityHtml += '<div style="margin-top:12px;padding:12px 14px;border:1px solid rgba(217,100,32,.35);border-radius:10px;background:rgba(217,100,32,.06);">' +
+				integrityHtml += '<div style="margin-top:12px;padding:12px 14px;border:1px solid var(--mlgp-warning);border-radius:3px;background:var(--mlgp-surface-soft);">' +
 					'<strong style="font-size:12px;color:var(--mlgp-ink);display:block;margin-bottom:8px;">Problemas Detectados</strong>' +
 					( emptyGals    > 0 ? row( 'Galerias destino vazias c/ imagens na fonte', emptyGals    ) : '' ) +
-					( missingLinks > 0 ? row( '\u00c1lbuns sem links no destino',           missingLinks ) : '' ) +
-					( missingDB    > 0 ? row( 'Imagens mapeadas sem registro no DB destino', missingDB    ) : '' ) +
+					( missingLinks > 0 ? row( '\u00c1lbuns sem vínculos no destino',           missingLinks ) : '' ) +
+					( missingDB    > 0 ? row( 'Imagens mapeadas sem registro no banco de destino', missingDB    ) : '' ) +
 					( missingF     > 0 ? row( 'Imagens mapeadas com arquivo ausente',        missingF     ) : '' ) +
 					'</div>';
 			}
@@ -1838,7 +1962,7 @@
 		}
 
 		resultEl.innerHTML =
-			'<div style="margin-bottom:12px;padding:14px 16px;border-radius:12px;background:' + bg + ';border:1px solid ' + bd + ';">' +
+			'<div style="margin-bottom:12px;padding:14px 16px;border-radius:3px;background:' + bg + ';border:1px solid ' + bd + ';">' +
 			'<strong style="font-size:13px;color:' + col + ';">' + icon + ' ' + esc( result.message || 'Opera\u00e7\u00e3o conclu\u00edda' ) + '</strong>' +
 			( statsHtml ? '<div style="margin-top:10px;display:flex;flex-wrap:wrap;gap:6px;">' + statsHtml + '</div>' : '' ) +
 			integrityHtml +
@@ -1874,120 +1998,55 @@
 		if ( wrap ) wrap.scrollTop = wrap.scrollHeight;
 	}
 
-	// ── Boot ─────────────────────────────────────────────────────────────────
-	if ( document.readyState === 'loading' ) {
-		// -----------------------------------------------------------------------
-	// Batched AJAX cleanup — one step per request, no gateway timeout
-	// -----------------------------------------------------------------------
+	// ── Limpeza ──────────────────────────────────────────────────────────────
 
-	var _cleanupBusy   = false;
-	var _cleanupTotals = { options: 0, usermeta: 0, cron: 0, tables: 0, dirs: 0 };
+	function runBatchedCleanup() {
+		if ( guardBusy ) return;
+		const source    = getSelectedSource();
+		const allowDirs = $( 'mlgmp-cleanup-allow-dirs' ).checked;
+		const word      = cleanupWord.value.trim();
+		const totals    = { options: 0, usermeta: 0, cron: 0, tables: 0, dirs: 0 };
+		const names     = { options: 'opções', usermeta: 'dados de usuário', cron: 'tarefas agendadas', tables: 'tabelas', dirs: 'pastas' };
+		const steps     = Object.keys( totals ).filter( k => allowDirs || k !== 'dirs' );
+		const progLabel = $( 'mlgmp-cleanup-prog-label' );
+		let files = 0, note = '';
 
-	function runBatchedCleanup( allowDirs ) {
-		if ( _cleanupBusy ) return;
-		_cleanupBusy   = true;
-		_cleanupTotals = { options: 0, usermeta: 0, cron: 0, tables: 0, dirs: 0 };
+		guardBusy  = 'clean';
+		guardError = '';
+		lockSource( true );
+		renderGuard();
+		$( 'mlgmp-cleanup-progress' ).style.display = 'block';
 
-		const prog      = document.getElementById( 'mlgmp-cleanup-progress' );
-		const progLabel = document.getElementById( 'mlgmp-cleanup-prog-label' );
-
-		if ( prog )      prog.style.display = 'block';
-		if ( cleanupButton ) cleanupButton.disabled = true;
-
-		const steps = [ 'options', 'usermeta', 'cron', 'tables' ];
-		if ( allowDirs ) steps.push( 'dirs' );
-
-		function updateUI() {
-			const map = { options: 'mlgmp-cprog-options', usermeta: 'mlgmp-cprog-usermeta', cron: 'mlgmp-cprog-cron', tables: 'mlgmp-cprog-tables', dirs: 'mlgmp-cprog-dirs' };
-			Object.keys( map ).forEach( function ( k ) {
-				const el = document.getElementById( map[ k ] );
-				if ( el ) el.textContent = _cleanupTotals[ k ];
+		const show = () => Object.keys( totals ).forEach( k => { $( 'mlgmp-cprog-' + k ).textContent = totals[ k ]; } );
+		const run = i => {
+			if ( i >= steps.length ) return null;
+			progLabel.textContent = 'Limpando ' + names[ steps[ i ] ] + '…' + ( files ? ' ' + fmt( files ) + ' arquivos' : '' );
+			return guardPost( 'batch', source, { step: steps[ i ], allow_dirs: allowDirs ? '1' : '0', confirm: word } ).then( r => {
+				totals[ steps[ i ] ] += r.removed || 0;
+				files += r.files || 0;
+				note = r.note || note;
+				show();
+				return run( r.done ? i + 1 : i );
 			} );
-		}
-
-		function finish( success, message ) {
-			_cleanupBusy = false;
-			if ( cleanupButton ) cleanupButton.disabled = false;
-			if ( progLabel ) progLabel.textContent = message;
-			if ( cleanupMsg ) {
-				cleanupMsg.className = success ? 'mlgmp-cleanup-card__hint' : 'mlgmp-cleanup-card__alert';
-				cleanupMsg.textContent = message;
-			}
-			// Refresh scan badges after cleanup.
-			if ( success ) {
-				setTimeout( function () {
-					const p = new FormData();
-					p.append( 'action', 'mlgmp_cleanup_scan' );
-					p.append( 'nonce', MLGMP.nonce );
-					fetch( MLGMP.ajax_url, { method: 'POST', body: p } )
-						.then( function ( r ) { return r.json(); } )
-						.then( function ( d ) {
-							if ( ! d.success || ! d.data.scan ) return;
-							const s   = d.data.scan;
-							const ids = { tables_count: 'mlgmp-cleanup-tables', options_count: 'mlgmp-cleanup-options', usermeta_count: 'mlgmp-cleanup-usermeta', cron_count: 'mlgmp-cleanup-cron', dirs_count: 'mlgmp-cleanup-dirs' };
-							Object.keys( ids ).forEach( function ( k ) {
-								const el = document.getElementById( ids[ k ] );
-								if ( el ) el.textContent = String( s[ k ] || 0 );
-							} );
-						} )
-						.catch( function () {} );
-				}, 600 );
-			}
-		}
-
-		function runStep( stepIdx, offset ) {
-			if ( stepIdx >= steps.length ) {
-				var summary = 'Limpeza concluída — options: ' + _cleanupTotals.options +
-					', usermeta: ' + _cleanupTotals.usermeta +
-					', cron: ' + _cleanupTotals.cron +
-					', tabelas: ' + _cleanupTotals.tables +
-					', pastas: ' + _cleanupTotals.dirs + '.';
-				finish( true, summary );
-				return;
-			}
-
-			var step = steps[ stepIdx ];
-			if ( progLabel ) progLabel.textContent = 'Limpando ' + step + '…';
-
-			var params = new FormData();
-			params.append( 'action',     'mlgmp_cleanup_batch' );
-			params.append( 'nonce',      MLGMP.nonce );
-			params.append( 'step',       step );
-			params.append( 'allow_dirs', allowDirs ? '1' : '0' );
-			params.append( 'batch',      '100' );
-			params.append( 'offset',     String( offset ) );
-
-			fetch( MLGMP.ajax_url, { method: 'POST', body: params } )
-				.then( function ( r ) {
-					return r.text().then( function ( txt ) {
-						try { return JSON.parse( txt ); }
-						catch ( _ ) { throw new Error( 'Resposta inválida: ' + txt.substring( 0, 200 ) ); }
-					} );
-				} )
-				.then( function ( data ) {
-					if ( ! data.success ) {
-						var msg = ( data.data && data.data.message ) ? data.data.message : JSON.stringify( data.data );
-						finish( false, 'Erro: ' + msg );
-						return;
-					}
-					var r = data.data;
-					_cleanupTotals[ step ] = ( _cleanupTotals[ step ] || 0 ) + ( r.removed || 0 );
-					updateUI();
-					if ( r.done ) {
-						setTimeout( function () { runStep( stepIdx + 1, 0 ); }, 150 );
-					} else {
-						setTimeout( function () { runStep( stepIdx, offset + 100 ); }, 150 );
-					}
-				} )
-				.catch( function ( err ) {
-					finish( false, 'Erro de rede: ' + err.message );
-				} );
-		}
-
-		updateUI();
-		runStep( 0, 0 );
+		};
+		show();
+		Promise.resolve( run( 0 ) ).then( () => {
+			progLabel.textContent = 'Limpeza concluída.' + ( allowDirs ? ' ' + fmt( files ) + ' arquivos apagados da pasta original.' : ' As pastas de fotos ficaram no site.' ) + ( note ? ' ' + note : '' );
+		} ).catch( err => {
+			guardError = err.message;
+			progLabel.textContent = 'A limpeza parou: ' + err.message;
+		} ).then( () => {
+			cleanupWord.value = '';
+			return guardPost( 'scan', source ).catch( () => {} );
+		} ).then( () => {
+			guardBusy = '';
+			lockSource( false );
+			syncCleanupCardToSource();
+		} );
 	}
 
+	// ── Boot ─────────────────────────────────────────────────────────────────
+	if ( document.readyState === 'loading' ) {
 		document.addEventListener( 'DOMContentLoaded', function () {
 			init();
 			initConfigTab();

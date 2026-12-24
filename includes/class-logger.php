@@ -66,7 +66,7 @@ final class Logger {
 	private function write( string $level, string $message, array $context ): void {
 		global $wpdb;
 
-		$table = Installer::tables()['migration_log'];
+		$table = MigratorInstaller::tables()['migration_log'];
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
 		$wpdb->insert(
@@ -104,7 +104,7 @@ final class Logger {
 	): array {
 		global $wpdb;
 
-		$table      = Installer::tables()['migration_log'];
+		$table      = MigratorInstaller::tables()['migration_log'];
 		$level_clause = '';
 
 		if ( ! empty( $levels ) ) {
@@ -138,7 +138,7 @@ final class Logger {
 	 */
 	public static function clear( string $session_id ): void {
 		global $wpdb;
-		$table = Installer::tables()['migration_log'];
+		$table = MigratorInstaller::tables()['migration_log'];
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		$wpdb->delete( $table, [ 'session_id' => $session_id ], [ '%s' ] );
 	}
@@ -148,7 +148,7 @@ final class Logger {
 	 */
 	public static function clear_all(): void {
 		global $wpdb;
-		$table = Installer::tables()['migration_log'];
+		$table = MigratorInstaller::tables()['migration_log'];
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		$wpdb->query( "TRUNCATE TABLE {$table}" );
 	}

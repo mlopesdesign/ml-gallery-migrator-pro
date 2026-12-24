@@ -129,6 +129,28 @@ final class NGGReader {
 		];
 	}
 
+	/** Quantidade e última foto registradas ("total:último id"). Vazio = sem fotos. */
+	public static function fingerprint(): string {
+		global $wpdb;
+		$t = $wpdb->prefix . 'ngg_pictures';
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL
+		if ( ! $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $t ) ) ) ) {
+			return '';
+		}
+		$row = $wpdb->get_row( "SELECT COUNT(*) AS total, MAX(pid) AS ultimo FROM {$t}" );
+		// phpcs:enable
+		return $row && $row->total > 0 ? $row->total . ':' . $row->ultimo : '';
+	}
+
+	/** @return string[] Pastas das galerias, como o NextGEN registrou. */
+	public static function gallery_dirs(): array {
+		global $wpdb;
+		$t = $wpdb->prefix . 'ngg_gallery';
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL
+		$paths = (array) $wpdb->get_col( "SELECT DISTINCT path FROM {$t} WHERE path <> ''" );
+		return array_map( static fn( $path ) => self::resolve_gallery_abspath( (string) $path ), $paths );
+	}
+
 	private static function count_shortcodes_in_content(): int {
 		global $wpdb;
 		$ngg_tags = [
@@ -224,7 +246,7 @@ final class NGGReader {
 		}
 
 		// 2. Tenta PHP Unserialize
-		$arr = @unserialize( $sortorder ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_unserialize
+		$arr = @unserialize( $sortorder, [ 'allowed_classes' => false ] ); // Só lista: nunca cria objeto. phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_unserialize
 		
 		// 3. Tenta JSON
 		if ( ! is_array( $arr ) ) {

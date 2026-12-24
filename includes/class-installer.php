@@ -11,7 +11,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-final class Installer {
+final class MigratorInstaller {
 
 	// -----------------------------------------------------------------------
 	// Table names

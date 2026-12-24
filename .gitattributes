@@ -1,0 +1,8 @@
+* text=auto eol=lf
+*.png binary
+*.mo binary
+/.gitattributes export-ignore
+/.gitignore export-ignore
+/tools export-ignore
+/release-notes export-ignore
+/changelog.md export-ignore
