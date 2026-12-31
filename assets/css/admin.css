@@ -1161,3 +1161,11 @@ body.admin-bar .mlgp-notice-stack {
 	.mlgp-panel { padding: 16px; }
 	.mlgp-grid-two { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Toasts legiveis: sucesso verde, erro vermelho, texto sempre com contraste. */
+html body .mlgp-notice-stack .mlgp-notice:not(.is-error):not(.is-warning){background:#1E7B34!important;border-color:#1E7B34!important;color:#FFFFFF!important}
+html body .mlgp-notice-stack .mlgp-notice:not(.is-error):not(.is-warning) *,html body .mlgp-notice-stack .mlgp-notice:not(.is-error):not(.is-warning)::before,html body .mlgp-notice-stack .mlgp-notice:not(.is-error):not(.is-warning) *::before{color:#FFFFFF!important;fill:#FFFFFF!important}
+html body .mlgp-notice-stack .mlgp-notice.is-error{background:#B42318!important;border-color:#B42318!important;color:#FFFFFF!important}
+html body .mlgp-notice-stack .mlgp-notice.is-error *,html body .mlgp-notice-stack .mlgp-notice.is-error::before,html body .mlgp-notice-stack .mlgp-notice.is-error *::before{color:#FFFFFF!important;fill:#FFFFFF!important}
+html body .mlgp-notice-stack .mlgp-notice.is-warning{background:#E8711A!important;border-color:#E8711A!important;color:#1F1F1F!important}
+html body .mlgp-notice-stack .mlgp-notice.is-warning *,html body .mlgp-notice-stack .mlgp-notice.is-warning::before,html body .mlgp-notice-stack .mlgp-notice.is-warning *::before{color:#1F1F1F!important;fill:#1F1F1F!important}

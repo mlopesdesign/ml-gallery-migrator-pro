@@ -4,7 +4,7 @@ Tags: nextgen, migration, gallery, photography, migrate
 Requires at least: 6.0
 Tested up to: 7.2
 Requires PHP: 8.1
-Stable tag: 1.2.1
+Stable tag: 1.2.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -49,6 +49,9 @@ Não. Uma vez que todas as suas galerias e shortcodes foram convertidos para o M
 3. Logs detalhados de cada operação realizada pelo motor.
 
 == Changelog ==
+
+= 1.2.2 =
+* Avisos na tela (toasts) legiveis: sucesso em verde, erro em vermelho, texto com contraste.
 
 = 1.2.1 =
 * Acabamento do painel: os controles mostram os valores salvos na Configuração e a etiqueta da etapa só aparece durante a migração.
